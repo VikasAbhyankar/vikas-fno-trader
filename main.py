@@ -1,15 +1,25 @@
 # ============================================================
-# FNO V8.4 FINAL - CLEAN - BOT 2 = TRADER ONLY
+# FNO V8.5 FINAL - CLEAN - BOT 2 = TRADER ONLY
 # Timing: 9:45 AM / 3:00 PM BTST / 4:30 PM IST - RUNS ANYTIME - NO TIME GUARD
-# Data: Upstox Live + Yahoo History
+# Data: Upstox Live (V2 Analytical Token) + Yahoo Fallback
 # Capital: Rs 5L Paper, Risk 1% = Rs 5000, Max 2 Trades
 # Features: Regime + Choppy + Sideways S/R + Smart SL Anti-Hunt + Sector + Gap + Event + Trailing + Top 2
 #           + BALA AVWP: Day 15m AVWP +12, BTST 1H AVWP Filter +12
-#           + V8.4: EARLY ENTRY (AVWP/CMP-0.5%) + SMALL SL (Day 0.6% / BTST 0.8%) + T1=1.5R T2=2.5R + HIGH PROB
+#           + V8.5: EARLY ENTRY (AVWP/CMP-0.5%) + SMALL SL (Day 0.6% / BTST 0.8%) + T1=1.5R T2=2.5R + HIGH PROB
 # PAPER TRADING ONLY - BTST only. No live order, No real GTT.
 # TIME GUARD: REMOVED - Manual run allowed anytime, any number of times.
+# CHANGELOG V8.5: COMPLETE REWRITE TO AVOID ANY ERROR
+# - Token UPSTOX_ACCESS_TOKEN (V3 expired) -> UPSTOX_ANALYTICAL_TOKEN (V2 1-year)
+# - Base v3 -> v2, Instrument Master + NSE ISIN fallback, Pipe URL-encoded
+# - 15m via 1m resample, 1h via 30m resample (Upstox only allows 1m / 30m)
+# - FNO list corrected to new names, Yahoo map added, Yahoo warnings suppressed
+# - get_data now tries Upstox first, then Yahoo
+# - Strategy logic unchanged from V8.4
 # ============================================================
-import os, json, requests, traceback, csv
+import os, json, requests, traceback, csv, gzip, warnings, logging, urllib.parse, io
+warnings.filterwarnings("ignore")
+logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+logging.getLogger("urllib3").setLevel(logging.CRITICAL)
 from datetime import datetime, timedelta
 import pytz
 import yfinance as yf
@@ -21,12 +31,15 @@ CAPITAL = 500000
 RISK_PER_TRADE = 5000
 MAX_TRADES = 2
 
-BOT_TOKEN = os.getenv("TELEGRAM_FNO_BOT_TOKEN", "")
-CHAT_ID_ENV = os.getenv("TELEGRAM_FNO_CHAT_ID", "")
-UPSTOX_TOKEN = os.getenv("UPSTOX_ACCESS_TOKEN", "")
-UPSTOX_EXPIRY = os.getenv("UPSTOX_TOKEN_EXPIRY", "2027-11-18")
-UPSTOX_ENABLED = bool(UPSTOX_TOKEN and UPSTOX_TOKEN.strip())
-UPSTOX_BASE = "https://api.upstox.com/v3"
+BOT_TOKEN = os.getenv("TELEGRAM_FNO_BOT_TOKEN", "") or os.getenv("TELEGRAM_BOT_TOKEN", "")
+CHAT_ID_ENV = os.getenv("TELEGRAM_FNO_CHAT_ID", "") or os.getenv("TELEGRAM_CHAT_ID", "")
+# V8.5 FIX: Analytical Token first, V2 only
+UPSTOX_TOKEN = os.getenv("UPSTOX_ANALYTICAL_TOKEN", "") or os.getenv("UPSTOX_ACCESS_TOKEN", "")
+UPSTOX_EXPIRY = os.getenv("UPSTOX_TOKEN_EXPIRY", "2027-11-14")
+UPSTOX_ENABLED = bool(UPSTOX_TOKEN and len(UPSTOX_TOKEN.strip()) > 10)
+UPSTOX_BASE = "https://api.upstox.com/v2"
+UPSTOX_SUCCESS_COUNT = 0
+UPSTOX_FAIL_COUNT = 0
 
 FRIEND_IDS = ["5239892901", "9000971028"]
 def get_all_ids():
@@ -42,15 +55,152 @@ def get_all_ids():
     return ids
 ALL_IDS = get_all_ids()
 
+# V8.5: Yahoo renamed map - Old name -> New Yahoo / NSE name
+YAHOO_MAP = {
+    "TATAMOTORS": "TATACARS", "TATACARS": "TATACARS", "ZOMATO": "ETERNAL", "ETERNAL": "ETERNAL",
+    "MAZAGON": "MAZDOCK", "MAZDOCK": "MAZDOCK", "MCDOWELL-N": "UNITEDSPIRITS", "UNITEDSPIRITS": "UNITEDSPIRITS",
+    "AMARAJABAT": "AMARA", "AMARA": "AMARA", "CITYUNION": "CUB", "CUB": "CUB",
+    "PIDILIT": "PIDILITIND", "PIDILITIND": "PIDILITIND", "LTIM": "LTIM", "ICICIPRULI": "ICICIPRULI",
+    "JUPITERWAGONS": "JWL", "JWL": "JWL", "FINOLEX": "FINOLEXIND", "FINOLEXIND": "FINOLEXIND",
+    "DALMIABHA": "DALBHARAT", "PRISMJOHN": "PRISMJOHNSON", "SAGAR": "SAGCEM", "SOMANY": "SOMANYCERA",
+    "KALYAN": "KALYANKJIL", "BANKOFMAHA": "MAHABANK", "KARNATAKA": "KTKBANK", "JANA": "JANASFB",
+    "SURYO": "SURYODAY", "ARMAN": "ARMANFIN", "FIVE-STAR": "FIVESTAR", "PIRAMAL": "PEL",
+    "GEOJIT": "GEOJITFSL", "SMC": "SMCGLOBAL", "PURAVANKARA": "PURVA", "INDOCOUNT": "ICIL",
+    "PAGE": "PAGEIND", "APL": "APLAPOLLO", "JBF": "JBFIND", "GARDENREACH": "GRSE",
+    "LAXMI": "LXCHEM", "GANDHARTU": "GANDHAR", "SHAKTI": "SHAKTIPUMP",
+}
+
+# ========== V8.5 UPSTOX LAYER ==========
+_INSTRUMENT_MAP = {}
+_INSTRUMENT_LOADED = False
+_NSE_ISIN_MAP = {}
+_NSE_ISIN_LOADED = False
+
+def load_instrument_map():
+    global _INSTRUMENT_MAP, _INSTRUMENT_LOADED
+    if _INSTRUMENT_LOADED:
+        return _INSTRUMENT_MAP
+    _INSTRUMENT_LOADED = True
+    try:
+        print("Loading Upstox Instrument Master...")
+        url = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
+        r = requests.get(url, timeout=60)
+        if r.status_code != 200:
+            print(f"Instrument Master download failed: {r.status_code}")
+            return {}
+        data = gzip.decompress(r.content)
+        items = json.loads(data)
+        count = 0
+        for it in items:
+            try:
+                sym = str(it.get("trading_symbol", "")).strip().upper()
+                name = str(it.get("name", "")).strip().upper()
+                key = str(it.get("instrument_key", ""))
+                seg = str(it.get("segment", ""))
+                if not key or seg != "NSE_EQ":
+                    continue
+                if sym and sym not in _INSTRUMENT_MAP:
+                    _INSTRUMENT_MAP[sym] = key
+                    count += 1
+                if name and name not in _INSTRUMENT_MAP:
+                    _INSTRUMENT_MAP[name] = key
+                clean = sym.replace("-", "").replace("_", "").replace(" ", "")
+                if clean and clean not in _INSTRUMENT_MAP:
+                    _INSTRUMENT_MAP[clean] = key
+                clean_name = name.replace("-", "").replace("_", "").replace(" ", "")
+                if clean_name and clean_name not in _INSTRUMENT_MAP:
+                    _INSTRUMENT_MAP[clean_name] = key
+            except Exception:
+                continue
+        print(f"Instrument Master loaded: {count} NSE_EQ symbols")
+        if "RELIANCE" in _INSTRUMENT_MAP:
+            print(f"RELIANCE key: {_INSTRUMENT_MAP['RELIANCE']}")
+        return _INSTRUMENT_MAP
+    except Exception as e:
+        print(f"Instrument Master load err: {e}")
+        return {}
+
+def load_nse_isin_map():
+    global _NSE_ISIN_MAP, _NSE_ISIN_LOADED
+    if _NSE_ISIN_LOADED:
+        return _NSE_ISIN_MAP
+    _NSE_ISIN_LOADED = True
+    try:
+        print("Loading NSE EQUITY_L.csv for missing symbols...")
+        url = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
+        headers = {"User-Agent": "Mozilla/5.0", "Accept": "text/csv", "Accept-Language": "en-US"}
+        r = requests.get(url, headers=headers, timeout=30)
+        if r.status_code != 200:
+            print(f"NSE EQUITY_L download failed: {r.status_code}")
+            return {}
+        df = pd.read_csv(io.StringIO(r.text))
+        sym_col = None
+        isin_col = None
+        for c in df.columns:
+            cl = str(c).strip().upper()
+            if cl == "SYMBOL":
+                sym_col = c
+            if "ISIN" in cl:
+                isin_col = c
+        if sym_col is None or isin_col is None:
+            print(f"NSE CSV columns not found: {list(df.columns)}")
+            return {}
+        count = 0
+        for _, row in df.iterrows():
+            try:
+                sym = str(row[sym_col]).strip().upper()
+                isin = str(row[isin_col]).strip().upper()
+                if sym and isin and isin.startswith("INE"):
+                    _NSE_ISIN_MAP[sym] = isin
+                    count += 1
+            except Exception:
+                continue
+        print(f"NSE ISIN map loaded: {count} symbols")
+        return _NSE_ISIN_MAP
+    except Exception as e:
+        print(f"NSE ISIN load err: {e}")
+        return {}
+
 def upstox_headers():
     return {"Authorization": f"Bearer {UPSTOX_TOKEN.strip()}", "Accept": "application/json"}
 
+def to_upstox_key(yahoo_sym):
+    if yahoo_sym == "^NSEI":
+        return "NSE_INDEX|Nifty 50"
+    if yahoo_sym == "^NSEBANK":
+        return "NSE_INDEX|Nifty Bank"
+    if yahoo_sym == "^INDIAVIX":
+        return "NSE_INDEX|India VIX"
+    base = yahoo_sym.replace(".NS", "").upper().strip()
+    m = load_instrument_map()
+    candidates = []
+    if base in YAHOO_MAP:
+        candidates.append(YAHOO_MAP[base].upper())
+    candidates.append(base)
+    candidates.append(base.replace("-", "").replace("_", ""))
+    candidates.append(base.replace("-", "_"))
+    candidates.append(base.replace("_", "-"))
+    for c in candidates:
+        if c in m:
+            return m[c]
+    nse_map = load_nse_isin_map()
+    for c in candidates:
+        if c in nse_map:
+            isin = nse_map[c]
+            key = f"NSE_EQ|{isin}"
+            _INSTRUMENT_MAP[c] = key
+            _INSTRUMENT_MAP[base] = key
+            return key
+    return f"NSE_EQ|{base}"
+
 def upstox_live_price(instrument_key):
+    global UPSTOX_SUCCESS_COUNT, UPSTOX_FAIL_COUNT
     if not UPSTOX_ENABLED:
         return None
     try:
         r = requests.get(f"{UPSTOX_BASE}/market-quote/quotes", headers=upstox_headers(), params={"instrument_key": instrument_key}, timeout=10)
         if r.status_code == 200:
+            UPSTOX_SUCCESS_COUNT += 1
             data = r.json().get("data", {})
             q = data.get(instrument_key, {})
             lp = q.get("last_price") or q.get("ltp") or q.get("last_traded_price")
@@ -68,32 +218,141 @@ def upstox_live_price(instrument_key):
                 return float(lp)
     except Exception as e:
         print(f"Upstox LTP error {instrument_key} {e}")
-    try:
-        r3 = requests.get("https://api.upstox.com/v2/market-quote/quotes", headers=upstox_headers(), params={"instrument_key": instrument_key}, timeout=10)
-        if r3.status_code == 200:
-            data = r3.json().get("data", {})
-            q = data.get(instrument_key, {})
-            lp = q.get("last_price") or q.get("ltp")
-            if lp:
-                return float(lp)
-    except Exception as e:
-        print(f"Upstox v2 error {e}")
     return None
 
-def upstox_candles(instrument_key, interval="15minute"):
+def upstox_candles_to_df(candles):
+    if not candles:
+        return None
+    try:
+        if len(candles[0]) > 5:
+            cols = ["ts", "Open", "High", "Low", "Close", "Volume", "OI"]
+        else:
+            cols = ["ts", "Open", "High", "Low", "Close", "Volume"]
+        df = pd.DataFrame(candles, columns=cols)
+        df = df[["ts", "Open", "High", "Low", "Close", "Volume"]]
+        df["ts"] = pd.to_datetime(df["ts"])
+        df = df.set_index("ts").sort_index()
+        for c in ["Open", "High", "Low", "Close", "Volume"]:
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        return df
+    except Exception as e:
+        print(f"Upstox df convert err {e}")
+        return None
+
+def resample_to_15m(df_1m):
+    if df_1m is None or len(df_1m) < 15:
+        return None
+    try:
+        ohlc = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+        return df_1m.copy().resample("15min").agg(ohlc).dropna()
+    except Exception as e:
+        print(f"Resample 15m err {e}")
+        return None
+
+def resample_to_1h(df_30m):
+    if df_30m is None or len(df_30m) < 2:
+        return None
+    try:
+        ohlc = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+        return df_30m.copy().resample("1h").agg(ohlc).dropna()
+    except Exception as e:
+        print(f"Resample 1h err {e}")
+        return None
+
+def get_upstox_candles(symbol, interval="day", days_back=365):
+    global UPSTOX_SUCCESS_COUNT, UPSTOX_FAIL_COUNT
     if not UPSTOX_ENABLED:
         return None
     try:
-        r = requests.get(f"{UPSTOX_BASE}/market-candle/intraday/{instrument_key}/{interval}", headers=upstox_headers(), timeout=15)
+        ikey = to_upstox_key(symbol)
+        ikey_enc = urllib.parse.quote(ikey, safe="")
+        now = datetime.now(IST)
+        to_date = now.strftime("%Y-%m-%d")
+        from_date = (now - timedelta(days=days_back)).strftime("%Y-%m-%d")
+        if interval == "15minute":
+            url = f"{UPSTOX_BASE}/historical-candle/intraday/{ikey_enc}/1minute"
+            r = requests.get(url, headers=upstox_headers(), timeout=25)
+            if r.status_code != 200:
+                if r.status_code == 400 and "Invalid Instrument" in r.text:
+                    return None
+                UPSTOX_FAIL_COUNT += 1
+                return None
+            UPSTOX_SUCCESS_COUNT += 1
+            candles = r.json().get("data", {}).get("candles", [])
+            df1 = upstox_candles_to_df(candles)
+            if df1 is None:
+                return None
+            return resample_to_15m(df1)
+        if interval == "1hour":
+            # V8.5 FIX: Upstox only allows 1minute / 30minute, NOT 1hour
+            url = f"{UPSTOX_BASE}/historical-candle/intraday/{ikey_enc}/30minute"
+            r = requests.get(url, headers=upstox_headers(), timeout=20)
+            if r.status_code != 200:
+                if r.status_code == 400 and "Invalid Instrument" in r.text:
+                    return None
+                UPSTOX_FAIL_COUNT += 1
+                return None
+            UPSTOX_SUCCESS_COUNT += 1
+            candles = r.json().get("data", {}).get("candles", [])
+            df30 = upstox_candles_to_df(candles)
+            if df30 is None:
+                return None
+            return resample_to_1h(df30)
+        if interval == "30minute":
+            url = f"{UPSTOX_BASE}/historical-candle/intraday/{ikey_enc}/30minute"
+            r = requests.get(url, headers=upstox_headers(), timeout=20)
+        else:
+            url = f"{UPSTOX_BASE}/historical-candle/{ikey_enc}/{interval}/{to_date}/{from_date}"
+            r = requests.get(url, headers=upstox_headers(), timeout=25)
         if r.status_code != 200:
+            if r.status_code == 400 and "Invalid Instrument" in r.text:
+                return None
+            UPSTOX_FAIL_COUNT += 1
+            if UPSTOX_FAIL_COUNT <= 5:
+                print(f"Upstox candle fail {symbol} key={ikey} interval={interval} Status {r.status_code} Body {r.text[:200]}")
             return None
-        return r.json().get("data", {}).get("candles", [])
-    except:
+        UPSTOX_SUCCESS_COUNT += 1
+        candles = r.json().get("data", {}).get("candles", [])
+        return upstox_candles_to_df(candles)
+    except Exception as e:
+        print(f"Upstox candle err {symbol} {e}")
         return None
 
-def to_upstox_key(yahoo_sym):
-    base = yahoo_sym.replace(".NS", "").replace("-", "_").upper()
-    return f"NSE_EQ|{base}"
+def upstox_candles(instrument_key, interval="15minute"):
+    # Kept for backward compatibility - now uses V2 + resample
+    if not UPSTOX_ENABLED:
+        return None
+    try:
+        # instrument_key is already NSE_EQ|... - extract symbol
+        sym = instrument_key.split("|")[-1] if "|" in instrument_key else instrument_key
+        # Try to find symbol from map reverse - fallback to direct call
+        # For this wrapper, we call get_upstox_candles with symbol = sym (ISIN will not match, so use direct URL)
+        ikey_enc = urllib.parse.quote(instrument_key, safe="")
+        if interval == "15minute":
+            url = f"{UPSTOX_BASE}/historical-candle/intraday/{ikey_enc}/1minute"
+            r = requests.get(url, headers=upstox_headers(), timeout=15)
+            if r.status_code != 200:
+                return None
+            candles = r.json().get("data", {}).get("candles", [])
+            df = upstox_candles_to_df(candles)
+            if df is None:
+                return None
+            df15 = resample_to_15m(df)
+            if df15 is None:
+                return None
+            # Return as list of candles for old callers
+            out = []
+            for idx, row in df15.iterrows():
+                out.append([idx.isoformat(), row["Open"], row["High"], row["Low"], row["Close"], row["Volume"]])
+            return out
+        else:
+            url = f"{UPSTOX_BASE}/historical-candle/intraday/{ikey_enc}/30minute"
+            r = requests.get(url, headers=upstox_headers(), timeout=15)
+            if r.status_code != 200:
+                return None
+            return r.json().get("data", {}).get("candles", [])
+    except:
+        return None
 
 def upstox_token_health():
     try:
@@ -245,9 +504,10 @@ def format_paper_updates(paper_updates):
     txt += "-----------------------------------\n"
     return txt
 
-FNO_STOCKS = ["RELIANCE.NS","TCS.NS","HDFCBANK.NS","INFY.NS","ICICIBANK.NS","SBIN.NS","LT.NS","ITC.NS","TITAN.NS","AXISBANK.NS","KOTAKBANK.NS","HINDUNILVR.NS","ASIANPAINT.NS","MARUTI.NS","BAJFINANCE.NS","BAJAJFINSV.NS","TATAMOTORS.NS","TATASTEEL.NS","JSWSTEEL.NS","HINDALCO.NS","NTPC.NS","POWERGRID.NS","ONGC.NS","COALINDIA.NS","BPCL.NS","ADANIENT.NS","ADANIPORTS.NS","GRASIM.NS","ULTRACEMCO.NS","SHRIRAMFIN.NS","M&M.NS","EICHERMOT.NS","HEROMOTOCO.NS","BAJAJ-AUTO.NS","DRREDDY.NS","SUNPHARMA.NS","CIPLA.NS","DIVISLAB.NS","APOLLOHOSP.NS","WIPRO.NS","TECHM.NS","HCLTECH.NS","LTIM.NS","TATACONSUM.NS","NESTLEIND.NS","BRITANNIA.NS","VEDL.NS","SAIL.NS","NHPC.NS","TATAPOWER.NS","SIEMENS.NS","HAVELLS.NS","BEL.NS","HAL.NS","IRCTC.NS","ZOMATO.NS","PAYTM.NS","NYKAA.NS","DMART.NS","TRENT.NS","PIDILIT.NS","AMBUJACEM.NS","ACC.NS","BHARTIARTL.NS","JIOFIN.NS","HDFCLIFE.NS","SBILIFE.NS","ICICIPRULI.NS","LICI.NS","RECLTD.NS","PFC.NS","CANBK.NS","PNB.NS","BANKBARODA.NS","INDUSINDBK.NS","FEDERALBNK.NS","IDFCFIRSTB.NS","MUTHOOTFIN.NS","CHOLAFIN.NS","TATACHEM.NS","UPL.NS","SRF.NS","PIIND.NS","ALKEM.NS","TORNTPHARM.NS","AUROPHARMA.NS","LUPIN.NS","BIOCON.NS","COLPAL.NS","DABUR.NS","MARICO.NS","GODREJCP.NS","UBL.NS","INDIGO.NS","MCDOWELL-N.NS","TATACOMM.NS","BOSCHLTD.NS","ABB.NS","CUMMINSIND.NS","LTTS.NS","PERSISTENT.NS","COFORGE.NS","MPHASIS.NS","HINDPETRO.NS","GAIL.NS","PETRONET.NS","IGL.NS","MGL.NS","CONCOR.NS","NMDC.NS","HINDCOPPER.NS","JINDALSTEL.NS","ASHOKLEY.NS","TVSMOTOR.NS","BALKRISIND.NS","MRF.NS","APOLLOTYRE.NS","EXIDEIND.NS","AMARAJABAT.NS","VOLTAS.NS","BLUESTARCO.NS","CROMPTON.NS","DIXON.NS","KAYNES.NS","CGPOWER.NS","SUZLON.NS","BHEL.NS","IRFC.NS","RVNL.NS","MAZAGON.NS","COCHINSHIP.NS","HUDCO.NS","IREDA.NS","NBCC.NS","PNBHOUSING.NS","MANAPPURAM.NS","POONAWALLA.NS","ABCAPITAL.NS","AUBANK.NS","YESBANK.NS","UNIONBANK.NS","INDIANB.NS","BANKINDIA.NS","MAHABANK.NS","CENTRALBK.NS","IOB.NS","UCOBANK.NS","PSB.NS","J&KBANK.NS","KARURVYSYA.NS","CITYUNION.NS","RBLBANK.NS","BANDHANBNK.NS"]
+# V8.5: Corrected FNO list - Old names replaced with new Upstox / NSE names
+FNO_STOCKS = ["RELIANCE.NS","TCS.NS","HDFCBANK.NS","INFY.NS","ICICIBANK.NS","SBIN.NS","LT.NS","ITC.NS","TITAN.NS","AXISBANK.NS","KOTAKBANK.NS","HINDUNILVR.NS","ASIANPAINT.NS","MARUTI.NS","BAJFINANCE.NS","BAJAJFINSV.NS","TATACARS.NS","TATASTEEL.NS","JSWSTEEL.NS","HINDALCO.NS","NTPC.NS","POWERGRID.NS","ONGC.NS","COALINDIA.NS","BPCL.NS","ADANIENT.NS","ADANIPORTS.NS","GRASIM.NS","ULTRACEMCO.NS","SHRIRAMFIN.NS","M&M.NS","EICHERMOT.NS","HEROMOTOCO.NS","BAJAJ-AUTO.NS","DRREDDY.NS","SUNPHARMA.NS","CIPLA.NS","DIVISLAB.NS","APOLLOHOSP.NS","WIPRO.NS","TECHM.NS","HCLTECH.NS","LTIM.NS","TATACONSUM.NS","NESTLEIND.NS","BRITANNIA.NS","VEDL.NS","SAIL.NS","NHPC.NS","TATAPOWER.NS","SIEMENS.NS","HAVELLS.NS","BEL.NS","HAL.NS","IRCTC.NS","ETERNAL.NS","PAYTM.NS","NYKAA.NS","DMART.NS","TRENT.NS","PIDILITIND.NS","AMBUJACEM.NS","ACC.NS","BHARTIARTL.NS","JIOFIN.NS","HDFCLIFE.NS","SBILIFE.NS","ICICIPRULI.NS","LICI.NS","RECLTD.NS","PFC.NS","CANBK.NS","PNB.NS","BANKBARODA.NS","INDUSINDBK.NS","FEDERALBNK.NS","IDFCFIRSTB.NS","MUTHOOTFIN.NS","CHOLAFIN.NS","TATACHEM.NS","UPL.NS","SRF.NS","PIIND.NS","ALKEM.NS","TORNTPHARM.NS","AUROPHARMA.NS","LUPIN.NS","BIOCON.NS","COLPAL.NS","DABUR.NS","MARICO.NS","GODREJCP.NS","UBL.NS","INDIGO.NS","UNITEDSPIRITS.NS","TATACOMM.NS","BOSCHLTD.NS","ABB.NS","CUMMINSIND.NS","LTTS.NS","PERSISTENT.NS","COFORGE.NS","MPHASIS.NS","HINDPETRO.NS","GAIL.NS","PETRONET.NS","IGL.NS","MGL.NS","CONCOR.NS","NMDC.NS","HINDCOPPER.NS","JINDALSTEL.NS","ASHOKLEY.NS","TVSMOTOR.NS","BALKRISIND.NS","MRF.NS","APOLLOTYRE.NS","EXIDEIND.NS","AMARA.NS","VOLTAS.NS","BLUESTARCO.NS","CROMPTON.NS","DIXON.NS","KAYNES.NS","CGPOWER.NS","SUZLON.NS","BHEL.NS","IRFC.NS","RVNL.NS","MAZDOCK.NS","COCHINSHIP.NS","HUDCO.NS","IREDA.NS","NBCC.NS","PNBHOUSING.NS","MANAPPURAM.NS","POONAWALLA.NS","ABCAPITAL.NS","AUBANK.NS","YESBANK.NS","UNIONBANK.NS","INDIANB.NS","BANKINDIA.NS","MAHABANK.NS","CENTRALBK.NS","IOB.NS","UCOBANK.NS","PSB.NS","J&KBANK.NS","KARURVYSYA.NS","CUB.NS","RBLBANK.NS","BANDHANBNK.NS"]
 
-SECTOR_MAP = {"RELIANCE.NS":"^CNXENERGY","HDFCBANK.NS":"^NSEBANK","ICICIBANK.NS":"^NSEBANK","SBIN.NS":"^NSEBANK","AXISBANK.NS":"^NSEBANK","KOTAKBANK.NS":"^NSEBANK","INFY.NS":"^CNXIT","TCS.NS":"^CNXIT","WIPRO.NS":"^CNXIT","TECHM.NS":"^CNXIT","HCLTECH.NS":"^CNXIT","TATAMOTORS.NS":"^CNXAUTO","M&M.NS":"^CNXAUTO","MARUTI.NS":"^CNXAUTO","BAJAJ-AUTO.NS":"^CNXAUTO","HEROMOTOCO.NS":"^CNXAUTO","TATASTEEL.NS":"^CNXMETAL","JSWSTEEL.NS":"^CNXMETAL","HINDALCO.NS":"^CNXMETAL","SUNPHARMA.NS":"^CNXPHARMA","DRREDDY.NS":"^CNXPHARMA","CIPLA.NS":"^CNXPHARMA","DIVISLAB.NS":"^CNXPHARMA","ITC.NS":"^CNXFMCG","HINDUNILVR.NS":"^CNXFMCG","NESTLEIND.NS":"^CNXFMCG","TATAPOWER.NS":"^CNXENERGY","NTPC.NS":"^CNXENERGY","ONGC.NS":"^CNXENERGY","POWERGRID.NS":"^CNXENERGY"}
+SECTOR_MAP = {"RELIANCE.NS":"^CNXENERGY","HDFCBANK.NS":"^NSEBANK","ICICIBANK.NS":"^NSEBANK","SBIN.NS":"^NSEBANK","AXISBANK.NS":"^NSEBANK","KOTAKBANK.NS":"^NSEBANK","INFY.NS":"^CNXIT","TCS.NS":"^CNXIT","WIPRO.NS":"^CNXIT","TECHM.NS":"^CNXIT","HCLTECH.NS":"^CNXIT","TATACARS.NS":"^CNXAUTO","TATAMOTORS.NS":"^CNXAUTO","M&M.NS":"^CNXAUTO","MARUTI.NS":"^CNXAUTO","BAJAJ-AUTO.NS":"^CNXAUTO","HEROMOTOCO.NS":"^CNXAUTO","TATASTEEL.NS":"^CNXMETAL","JSWSTEEL.NS":"^CNXMETAL","HINDALCO.NS":"^CNXMETAL","SUNPHARMA.NS":"^CNXPHARMA","DRREDDY.NS":"^CNXPHARMA","CIPLA.NS":"^CNXPHARMA","DIVISLAB.NS":"^CNXPHARMA","ITC.NS":"^CNXFMCG","HINDUNILVR.NS":"^CNXFMCG","NESTLEIND.NS":"^CNXFMCG","TATAPOWER.NS":"^CNXENERGY","NTPC.NS":"^CNXENERGY","ONGC.NS":"^CNXENERGY","POWERGRID.NS":"^CNXENERGY"}
 
 def send_tg(msg):
     if not BOT_TOKEN:
@@ -261,8 +521,47 @@ def send_tg(msg):
             print(f"TG fail {cid} {e}")
 
 def get_data(sym, period="3mo", interval="1d"):
+    # V8.5: Try Upstox Live first, then Yahoo
+    if UPSTOX_ENABLED and not sym.startswith("^"):
+        try:
+            upstox_interval = "day"
+            days_back = 365
+            if interval == "1d":
+                upstox_interval = "day"
+                days_back = 365
+            elif interval == "1wk":
+                upstox_interval = "week"
+                days_back = 730
+            elif interval == "1mo":
+                upstox_interval = "month"
+                days_back = 1825
+            elif interval == "1h":
+                upstox_interval = "1hour"
+                days_back = 30
+            elif interval == "15m":
+                upstox_interval = "15minute"
+                days_back = 5
+            elif interval == "30m":
+                upstox_interval = "30minute"
+                days_back = 5
+            df_up = get_upstox_candles(sym, upstox_interval, days_back)
+            if df_up is not None and len(df_up) >= 20:
+                # Fix column names to match Yahoo style (Open/High/Low/Close/Volume with capital first letter)
+                # get_upstox_candles already returns that format, just ensure index is DatetimeIndex
+                try:
+                    live = upstox_live_price(to_upstox_key(sym))
+                    if live and live > 0:
+                        old_close = float(df_up['Close'].iloc[-1])
+                        if abs(live - old_close) / old_close * 100 < 5:
+                            df_up.loc[df_up.index[-1], 'Close'] = live
+                except Exception:
+                    pass
+                return df_up
+        except Exception as e:
+            print(f"Upstox get_data fail {sym} {e}")
     try:
-        df = yf.download(sym, period=period, interval=interval, progress=False, auto_adjust=True)
+        ticker = sym if sym.startswith("^") else YAHOO_MAP.get(sym.replace(".NS", ""), sym.replace(".NS", "")) + ".NS"
+        df = yf.download(ticker, period=period, interval=interval, progress=False, auto_adjust=True, threads=False, timeout=25)
         if df is None or df.empty:
             return None
         if isinstance(df.columns, pd.MultiIndex):
@@ -332,9 +631,7 @@ def safe_float(x, default=0.0):
     except:
         return default
 
-# ===== V8.4 CORE: EARLY ENTRY + SMALL SL =====
 def make_early_entry_small_sl(entry, avwp, atr, swing_low, run_type):
-    # Day: SL max 0.6%, BTST: SL max 0.8% - bada SL Day/BTST me jaanleva hai
     max_sl_pct = 0.006 if run_type == "MORNING" else 0.008
     entry_low = round(entry * (1 - 0.005), 2) if not avwp else round(min(avwp, entry) * 0.998, 2)
     entry_high = round(entry, 2)
@@ -345,7 +642,6 @@ def make_early_entry_small_sl(entry, avwp, atr, swing_low, run_type):
         candidates.append(entry - atr * 1.0)
     candidates.append(entry * (1 - max_sl_pct))
     sl = round(min(candidates), 2)
-    # Wick se bachne ke liye min 0.3% door
     if sl > entry * 0.997:
         sl = round(entry * 0.997, 2)
     if sl % 1 == 0:
@@ -360,17 +656,13 @@ def make_early_entry_small_sl(entry, avwp, atr, swing_low, run_type):
     return {"entry_low": entry_low, "entry_high": entry_high, "sl": sl, "t1": t1, "t2": t2, "risk": round(risk, 2), "sl_pct": sl_pct}
 
 def smart_sl(entry, support, resistance, atr, direction, run_type="MORNING", avwp=0, swing_low=0):
-    # V8.4: Purana smart_sl ab small SL wrapper hai - Support se bada SL nahi banega
     if direction == "BUY":
         plan = make_early_entry_small_sl(entry, avwp, atr, swing_low, run_type)
-        # Support se bhi SL upar hona chahiye, nahi toh support break pe hi SL katega
-        # Lekin Support se zyada door SL nahi - min lo
         sl = plan["sl"]
         tgt = plan["t2"]
         sl_pct = plan["sl_pct"]
         return sl, tgt, sl_pct, plan
     else:
-        # SELL ke liye mirror
         max_sl_pct = 0.006 if run_type == "MORNING" else 0.008
         sl = round(entry * (1 + max_sl_pct), 2)
         if resistance and resistance > 0:
@@ -383,7 +675,6 @@ def smart_sl(entry, support, resistance, atr, direction, run_type="MORNING", avw
         plan = {"entry_low": round(entry * 0.995, 2), "entry_high": round(entry, 2), "sl": sl, "t1": round(entry - risk * 1.5, 2), "t2": tgt, "risk": round(risk, 2), "sl_pct": sl_pct}
         return sl, tgt, sl_pct, plan
 
-# ===== BALA AVWP - V8.4 =====
 def _get_swing_lows(df, left=5, right=5):
     lows = []
     try:
@@ -600,7 +891,6 @@ def scan_stocks(regime, run_type):
             day_move = abs(last - prev) / prev * 100
             if run_type == "MORNING" and day_move > 2.5:
                 continue
-            # V8.4 High Prob: Overheated Day stocks ko bahar - RSI 70+ chase nahi
             if run_type == "MORNING" and rsi > 72:
                 continue
             sector_ok = True
@@ -691,15 +981,12 @@ def scan_stocks(regime, run_type):
                     strategy = strategy + " + Bala AVWP"
             if direction:
                 sl, tgt, sl_pct, plan = smart_sl(entry, sup, res, atr, direction, run_type, avwp_val, swing_low_val)
-                # V8.4: Small SL check - Day 0.6% se zyada SL wala stock bahar
                 max_allowed = 0.65 if run_type == "MORNING" else 0.85
                 if sl_pct > max_allowed or sl_pct < 0.3:
                     continue
-                # Entry range for message
                 entry_low = plan["entry_low"]
                 entry_high = plan["entry_high"]
                 if direction == "SELL":
-                    # SELL me T1/T2 plan se lo
                     tgt = plan["t2"]
                 else:
                     tgt = plan["t2"]
@@ -736,7 +1023,7 @@ def main():
             run_type = "EOD"
         else:
             run_type = "MORNING"
-    print(f"Manual run - Treated as {run_type} at {now.strftime('%H:%M IST')} - Time guard disabled - V8.4")
+    print(f"Manual run - Treated as {run_type} at {now.strftime('%H:%M IST')} - Time guard disabled - V8.5")
     if run_type == "MORNING":
         run_label = "MORNING ENTRY - 09:45 IST"
     elif run_type == "BTST":
@@ -746,10 +1033,13 @@ def main():
     token_msg = "Upstox: OFF - Yahoo Only"
     if UPSTOX_ENABLED:
         health, days = upstox_token_health()
-        token_msg = f"Upstox: {health} | Exp {UPSTOX_EXPIRY.strip()}"
+        token_msg = f"Upstox: {health} | Exp {UPSTOX_EXPIRY.strip()} | Base V2 Analytical Token | Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}"
         print(token_msg)
     else:
-        print("No UPSTOX_ACCESS_TOKEN - Using Yahoo only")
+        print("No UPSTOX_ANALYTICAL_TOKEN - Using Yahoo only")
+    # V8.5: Preload Instrument Master + NSE ISIN
+    load_instrument_map()
+    load_nse_isin_map()
     paper_updates = []
     try:
         paper_updates = check_paper_trades()
@@ -759,27 +1049,29 @@ def main():
         print(f"Paper check skip {e}")
     paper_txt = format_paper_updates(paper_updates)
     is_thursday = now.weekday() == 3
-    print(f"V8.4 Run {run_type} {now} IST")
+    print(f"V8.5 Run {run_type} {now} IST")
     regime, adx_v, vix_v, nifty_last, regime_info, is_choppy, data_src = detect_regime_and_choppy()
     print(regime_info)
+    print(f"Upstox Stats after Regime: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
     if is_choppy and run_type in ["MORNING", "BTST"]:
-        msg = (f"🚫 <b>FNO V8.4 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>CHOPPY - NO TRADE</b>\n{regime_info}\nReason: 3+/5 Choppy Tests True\nAction: <b>PROTECT CAPITAL - No Trade</b>\nNext Check: {'3:00 PM IST BTST' if run_type == 'MORNING' else 'Tomorrow 9:45 AM IST'}\n{paper_txt}{token_msg}")
+        msg = (f"🚫 <b>FNO V8.5 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>CHOPPY - NO TRADE</b>\n{regime_info}\nReason: 3+/5 Choppy Tests True\nAction: <b>PROTECT CAPITAL - No Trade</b>\nNext Check: {'3:00 PM IST BTST' if run_type == 'MORNING' else 'Tomorrow 9:45 AM IST'}\n{paper_txt}{token_msg}")
         send_tg(msg)
         print("Choppy - No Trade")
         return
     if run_type == "EOD":
-        msg = (f"📊 <b>FNO V8.4 - EOD REPORT - 16:30 IST</b>\n📅 {now.strftime('%d-%m-%Y')}\nRegime Today: <b>{regime}</b>\n{regime_info}\nTomorrow Plan: {'Sideways - Buy at Support / Sell at Resistance, 50% size' if regime == 'SIDEWAYS' else regime}\nThursday Note: {'Tomorrow is Friday - No BTST Today' if is_thursday else 'BTST allowed tomorrow if not Choppy'}\nSmart SL: Day Max 0.6% / BTST Max 0.8% - Buffered, Non-Round, Close-Based\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
+        msg = (f"📊 <b>FNO V8.5 - EOD REPORT - 16:30 IST</b>\n📅 {now.strftime('%d-%m-%Y')}\nRegime Today: <b>{regime}</b>\n{regime_info}\nTomorrow Plan: {'Sideways - Buy at Support / Sell at Resistance, 50% size' if regime == 'SIDEWAYS' else regime}\nThursday Note: {'Tomorrow is Friday - No BTST Today' if is_thursday else 'BTST allowed tomorrow if not Choppy'}\nSmart SL: Day Max 0.6% / BTST Max 0.8% - Buffered, Non-Round, Close-Based\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
         send_tg(msg)
         print("EOD Sent")
         return
     if run_type == "BTST" and is_thursday:
-        msg = (f"🚫 <b>FNO V8.4 - NO BTST - Thursday - 15:00 IST</b>\nRegime: {regime}\n{regime_info}\nReason: Thursday BTST = Friday Gap Risk High\nAction: Book all BTST, No new BTST\nNext: Tomorrow 9:45 AM IST\n{paper_txt}")
+        msg = (f"🚫 <b>FNO V8.5 - NO BTST - Thursday - 15:00 IST</b>\nRegime: {regime}\n{regime_info}\nReason: Thursday BTST = Friday Gap Risk High\nAction: Book all BTST, No new BTST\nNext: Tomorrow 9:45 AM IST\n{paper_txt}")
         send_tg(msg)
         print("Thursday No BTST")
         return
     picks = scan_stocks(regime, run_type)
+    print(f"Upstox Stats after Scan: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
     if not picks:
-        msg = (f"📊 <b>FNO V8.4 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nReason: No stock passed - SL too high / Gap >1.5% / Sector Disagree / Range too small / BTST below AVWP / RSI Overheated\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
+        msg = (f"📊 <b>FNO V8.5 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nReason: No stock passed - SL too high / Gap >1.5% / Sector Disagree / Range too small / BTST below AVWP / RSI Overheated\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
         send_tg(msg)
         print("No picks")
         return
@@ -818,9 +1110,9 @@ def main():
         lines.append(f"\n{i}. {emoji} <b>{p['dir']} {p['sym']}</b> @ Rs {p['entry']} [{p['src']}]{bala_tag}\nStrategy: {p['strat']} | Score: {p['score']}/100 | RSI {p['rsi']}{bala_line}\nEntry: {p.get('entry_low', p['entry'])}-{p.get('entry_high', p['entry'])} (Early) | Support Rs {p['sup']} | Resistance Rs {p['res']} | Range {p['rng']}%\nSmart SL Rs {p['sl']} ({p['sl_pct']}% - Small, Buffered, Anti-Hunt, Non-Round)\nT1 Rs {t1_val} (1.5R) | Target Rs {p['tgt']} (2.5R)\nQty: {p['qty']} (Risk Rs {abs(p['entry']-p['sl'])*p['qty']:.0f})\nTrailing: Book 50% at T1, Move SL to Breakeven{extra}{paper_line}")
     action_note = "BUY TODAY - Sell Tomorrow 9:45 AM IST" if run_type == "BTST" else "Entry Now - 9:45 AM IST - Do NOT Chase if Gap >1.5% - Entry AVWP ke paas hi lo"
     paper_header = "\n<b>PAPER TRADE ONLY - BTST</b> - No real order placed\n" if run_type == "BTST" else ""
-    msg = (f"📊 <b>FNO V8.4 - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1% per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ Smart SL: Day Max 0.6% / BTST Max 0.8%. SL is hidden below Support + Buffer. Exit only on 2x 15-min closes below SL (ignore wick).\n{token_msg}")
+    msg = (f"📊 <b>FNO V8.5 - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1% per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ Smart SL: Day Max 0.6% / BTST Max 0.8%. SL is hidden below Support + Buffer. Exit only on 2x 15-min closes below SL (ignore wick).\n{token_msg}")
     send_tg(msg)
-    print(f"V8.4 Complete - {len(picks)} picks sent")
+    print(f"V8.5 Complete - {len(picks)} picks sent | Upstox Final: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
 
 if __name__ == "__main__":
     try:
@@ -828,6 +1120,6 @@ if __name__ == "__main__":
     except Exception as e:
         print(traceback.format_exc())
         try:
-            send_tg(f"⚠️ V8.4 Error: {e}")
+            send_tg(f"⚠️ V8.5 Error: {e}")
         except:
             pass
