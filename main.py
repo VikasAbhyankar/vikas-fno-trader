@@ -1,14 +1,14 @@
-# ============================================================
-# FNO V8.7 FINAL - REGIME ADAPTIVE - BULL + SIDEWAYS + BEAR
+============================================================
+# FNO V8.8 FINAL - REGIME ADAPTIVE + TELEGRAM 400 FIX + B-TIER FALLBACK
 # Timing: 9:45 AM / 3:00 PM BTST / 4:30 PM IST - RUNS ANYTIME - NO TIME GUARD
 # Data: Upstox Live (V2 Analytical Token) + Yahoo Fallback
 # Capital: Rs 5L Paper, Risk 1% = Rs 5000, Max 2 Trades
 # V8.6: Sector Strength (Screener 1) + PB CK EMA20 Pullback (Screener 2) +15
-# V8.7 NEW: Regime-Adaptive - Sector / SL / AVWP / RSI change by Regime
-#   STRONG BULL: Buy Strong Sector RSI>=60, SL 0.9/1.2%, AVWP tol 1.5%
-#   SIDEWAYS: Buy Support RSI<40 / Sell Resistance RSI>60, Sector BUY>=55 SELL<=45, SL 0.6/0.8%, AVWP tol 0.4%
-#   STRONG BEAR: Sell Weak Sector RSI<=50, SL 0.9/1.2%, AVWP tol 1.5% below
-#   TRANSITION/VOLATILE: Middle values
+# V8.7: Regime-Adaptive - Sector / SL / AVWP / RSI change by Regime
+# V8.8 NEW:
+#  1. Telegram 400 FIX - send_tg retries plain text if HTML fails, prints real error
+#  2. No raw < > in ANY Telegram message - only words min/max/above/below - fixes EOD 400
+#  3. B-TIER Fallback - If A-Tier 0 picks, re-scan relaxed: Sector -5, SL up to 1.5%, Qty 50%
 # PAPER TRADING ONLY - BTST only. No live order, No real GTT.
 # ============================================================
 import os, json, requests, traceback, csv, gzip, warnings, logging, urllib.parse, io
@@ -434,14 +434,14 @@ def check_paper_trades():
                 pnl_pct = (cmp_price - entry) / entry * 100 if entry else 0
                 if cmp_price <= sl:
                     pnl = round((cmp_price - entry) * qty, 2); r["status"] = "CLOSED_SL"; r["exit_price"] = cmp_price; r["pnl"] = pnl; r["exit_reason"] = "SL HIT"
-                    updates.append(f"{symbol} ({r.get('bot')}) PAPER EXIT - SL HIT @ {cmp_price:.0f} P&L {pnl_pct:.1f}% Rs {pnl:.0f} (PAPER)"); changed = True
+                    updates.append(f"{symbol} ({r.get('bot')}) PAPER EXIT - SL HIT at {cmp_price:.0f} P and L {pnl_pct:.1f} pct Rs {pnl:.0f} (PAPER)"); changed = True
                 elif t2 > 0 and cmp_price >= t2:
                     pnl = round((cmp_price - entry) * qty, 2); r["status"] = "CLOSED_T2"; r["exit_price"] = cmp_price; r["pnl"] = pnl; r["exit_reason"] = "T2 HIT"
-                    updates.append(f"{symbol} ({r.get('bot')}) PAPER EXIT - T2 HIT @ {cmp_price:.0f} P&L {pnl_pct:.1f}% Rs {pnl:.0f} (PAPER)"); changed = True
+                    updates.append(f"{symbol} ({r.get('bot')}) PAPER EXIT - T2 HIT at {cmp_price:.0f} P and L {pnl_pct:.1f} pct Rs {pnl:.0f} (PAPER)"); changed = True
                 elif t1 > 0 and cmp_price >= t1:
                     if r.get("exit_reason") != "T1_HIT":
                         pnl_50 = round((t1 - entry) * (qty * 0.5), 2); r["exit_reason"] = "T1_HIT"
-                        updates.append(f"{symbol} ({r.get('bot')}) PAPER T1 HIT @ {t1:.0f} P&L {pnl_pct:.1f}% Book 50% Rs {pnl_50:.0f} | Trail SL to Entry {entry:.0f} (PAPER)"); changed = True
+                        updates.append(f"{symbol} ({r.get('bot')}) PAPER T1 HIT at {t1:.0f} P and L {pnl_pct:.1f} pct Book 50 pct Rs {pnl_50:.0f} | Trail SL to Entry {entry:.0f} (PAPER)"); changed = True
             except Exception as e:
                 print(f"check_paper {symbol} err {e}")
                 continue
@@ -483,16 +483,13 @@ SECTOR_MAP = {"RELIANCE.NS":"^CNXENERGY","HDFCBANK.NS":"^NSEBANK","ICICIBANK.NS"
 "IRCTC.NS":"^CNXINFRA","IRFC.NS":"^CNXFINANCE","RVNL.NS":"^CNXINFRA","HUDCO.NS":"^CNXFINANCE","IREDA.NS":"^CNXFINANCE","NBCC.NS":"^CNXINFRA","PNBHOUSING.NS":"^CNXFINANCE","MANAPPURAM.NS":"^CNXFINANCE","POONAWALLA.NS":"^CNXFINANCE","ABCAPITAL.NS":"^CNXFINANCE",
 "ETERNAL.NS":"^CNXFMCG","PAYTM.NS":"^CNXFINANCE","NYKAA.NS":"^CNXFMCG","DMART.NS":"^CNXFMCG","TRENT.NS":"^CNXFMCG","PIDILITIND.NS":"^CNXFMCG","BHARTIARTL.NS":"^CNXENERGY","HDFCLIFE.NS":"^CNXFINANCE","SBILIFE.NS":"^CNXFINANCE","ICICIPRULI.NS":"^CNXFINANCE","LICI.NS":"^CNXFINANCE","TATACHEM.NS":"^CNXMETAL","UPL.NS":"^CNXMETAL","SRF.NS":"^CNXMETAL","PIIND.NS":"^CNXMETAL","INDIGO.NS":"^CNXINFRA","TATACOMM.NS":"^CNXENERGY","CONCOR.NS":"^CNXINFRA"}
 
-# ========== V8.7 NEW: REGIME-ADAPTIVE PARAMS ==========
 def get_regime_params(regime, run_type):
-    # Returns dict: sector_buy_min, sector_sell_max, avwp_tol, max_sl_pct, max_sl_sl_pct_for_smart_sl, rsi_buy_lo/hi, rsi_sell_lo/hi
     if regime == "STRONG BULL":
         return {"sector_buy_min": 60, "sector_sell_max": 999, "avwp_tol": 0.015, "max_sl": 1.2 if run_type == "BTST" else 0.9, "smart_sl_pct": 0.012 if run_type == "BTST" else 0.009, "rsi_buy": (50, 70), "rsi_sell": (999, 999), "allow_buy": True, "allow_sell": False, "btst_need_full": False}
     if regime == "STRONG BEAR":
         return {"sector_buy_min": 999, "sector_sell_max": 50, "avwp_tol": 0.015, "max_sl": 1.2 if run_type == "BTST" else 0.9, "smart_sl_pct": 0.012 if run_type == "BTST" else 0.009, "rsi_buy": (999, 999), "rsi_sell": (30, 50), "allow_buy": False, "allow_sell": True, "btst_need_full": False}
     if regime == "SIDEWAYS":
         return {"sector_buy_min": 55, "sector_sell_max": 45, "avwp_tol": 0.004, "max_sl": 0.8 if run_type == "BTST" else 0.6, "smart_sl_pct": 0.008 if run_type == "BTST" else 0.006, "rsi_buy": (0, 40), "rsi_sell": (60, 100), "allow_buy": True, "allow_sell": True, "btst_need_full": True}
-    # TRANSITION / VOLATILE / CHOPPY fallback
     return {"sector_buy_min": 58, "sector_sell_max": 48, "avwp_tol": 0.008, "max_sl": 1.0 if run_type == "BTST" else 0.8, "smart_sl_pct": 0.010 if run_type == "BTST" else 0.008, "rsi_buy": (45, 65), "rsi_sell": (35, 55), "allow_buy": True, "allow_sell": True, "btst_need_full": False}
 
 def send_tg(msg):
@@ -503,6 +500,10 @@ def send_tg(msg):
         try:
             r = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": cid, "text": msg, "parse_mode": "HTML"}, timeout=20)
             print(f"Telegram to {cid} {r.status_code}")
+            if r.status_code != 200:
+                print(f"Telegram error {cid}: {r.text[:500]}")
+                r2 = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": cid, "text": msg}, timeout=20)
+                print(f"Telegram retry plain to {cid} {r2.status_code} {r2.text[:200]}")
         except Exception as e:
             print(f"TG fail {cid} {e}")
 
@@ -614,7 +615,6 @@ def get_sector_rsi(sector_symbol):
         return 0
 
 def is_pb_ck_pullback(df, sym="", direction="BUY"):
-    # V8.7: BUY = Pullback to EMA20 from above, SELL = Pullback to EMA20 from below (Bear)
     try:
         if df is None or len(df) < 220:
             return False
@@ -627,7 +627,7 @@ def is_pb_ck_pullback(df, sym="", direction="BUY"):
         if direction == "BUY":
             if not (e20 > e50 and c > e200 and l <= e20 * 1.03 and c >= e20 * 0.97 and c <= e20 * 1.02 and c > o and 42 <= rsi_d <= 63):
                 return False
-        else:  # SELL - Bear pullback: Price below EMA200, rallied to EMA20, bearish candle, RSI 37-58
+        else:
             if not (e20 < e50 and c < e200 and h >= e20 * 0.97 and c <= e20 * 1.03 and c >= e20 * 0.98 and c < o and 37 <= rsi_d <= 58):
                 return False
         return True
@@ -635,7 +635,6 @@ def is_pb_ck_pullback(df, sym="", direction="BUY"):
         print(f"PB CK err {sym} {e}")
         return False
 
-# V8.7: make_early_entry_small_sl now takes max_sl_pct from regime params
 def make_early_entry_small_sl(entry, avwp, atr, swing_low, run_type, max_sl_pct_override=None):
     max_sl_pct = max_sl_pct_override if max_sl_pct_override else (0.006 if run_type == "MORNING" else 0.008)
     entry_low = round(entry * (1 - 0.005), 2) if not avwp else round(min(avwp, entry) * 0.998, 2)
@@ -719,7 +718,6 @@ def bala_day_15m_check(sym):
         return None
 
 def bala_btst_1h_check(sym, regime="STRONG BULL"):
-    # V8.7: AVWP check is regime-adaptive - Bull/Bear: Price on right side of AVWP is enough, Sideways: Must be close
     try:
         df_1h = get_data_tf(sym, interval="1h")
         if df_1h is None or len(df_1h) < 60:
@@ -738,7 +736,6 @@ def bala_btst_1h_check(sym, regime="STRONG BULL"):
         params = get_regime_params(regime, "BTST")
         tol = params["avwp_tol"]
         if regime == "STRONG BEAR":
-            # For SELL BTST, price must be BELOW AVWP (or within tol)
             if price < avwp and abs(price - avwp) / avwp <= max(tol, 0.015):
                 return {"btst_valid": True, "avwp": round(avwp, 2), "close": round(price, 2), "sl_avwp": sl, "swing_low": swing_low}
             if price <= avwp * 1.005:
@@ -763,7 +760,6 @@ def bala_full_check(sym, df_daily, regime="STRONG BULL"):
         df = df_daily.copy(); close = df['Close']
         e20 = safe_float(ema(close, 20).iloc[-1]); e50 = safe_float(ema(close, 50).iloc[-1]); e200 = safe_float(ema(close, 200).iloc[-1]); e400 = safe_float(ema(close, 400).iloc[-1])
         c = safe_float(close.iloc[-1]); l = safe_float(df['Low'].iloc[-1]); o = safe_float(df['Open'].iloc[-1]); rsi_d = safe_float(rsi_calc(close).iloc[-1]); vol_ema20 = safe_float(df['Volume'].ewm(span=20, adjust=False).mean().iloc[-1])
-        # V8.7: In Bull/Bear, bala_full is OPTIONAL - only Sideways needs strict check. This function now returns bonus only, not gate.
         if not (e20 > e50 and c > e200 and l <= e20 * 1.03 and c >= e20 * 0.97 and c <= e20 * 1.04 and c > o and c > 100 and 42 <= rsi_d <= 63 and vol_ema20 > 300000):
             return None
         mo = get_data_tf(sym, interval="1mo")
@@ -789,7 +785,6 @@ def bala_full_check(sym, df_daily, regime="STRONG BULL"):
         price_1h = safe_float(df_1h['Close'].iloc[-1]); avwp = bt.get("avwp", 0)
         params = get_regime_params(regime, "BTST")
         if avwp > 0 and abs(price_1h - avwp) / avwp > max(params["avwp_tol"], 0.015):
-            # V8.7: In Bull, don't fail for AVWP distance - just return with AVWP
             if regime == "SIDEWAYS":
                 return None
         return {"avwp": avwp, "sl_avwp": bt.get("sl_avwp", 0), "rsi_d": round(rsi_d, 1), "rsi_m": round(rsi_m, 1)}
@@ -845,10 +840,20 @@ def detect_regime_and_choppy():
     info = f"Nifty {last:.1f} | EMA20 {e20:.1f} EMA50 {e50:.1f} | ADX {adx_v:.1f} | VIX {vix_v:.1f} | Range5D {rng:.2f}% | Choppy {choppy_score}/5 | Data: {data_source}"
     return regime, adx_v, vix_v, last, info, is_choppy, data_source
 
-def scan_stocks(regime, run_type):
+def scan_stocks(regime, run_type, b_tier=False):
     results = []
     params = get_regime_params(regime, run_type)
-    print(f"V8.7 Regime Params {regime} {run_type}: SectorBuy>={params['sector_buy_min']} SectorSell<={params['sector_sell_max']} AVWP Tol {params['avwp_tol']*100:.1f}% MaxSL {params['max_sl']}% Allow BUY {params['allow_buy']} SELL {params['allow_sell']}")
+    if b_tier:
+        params = dict(params)
+        if params["sector_buy_min"] < 900:
+            params["sector_buy_min"] = params["sector_buy_min"] - 5
+        if params["sector_sell_max"] < 900:
+            params["sector_sell_max"] = params["sector_sell_max"] + 5
+        params["max_sl"] = 1.5
+        params["smart_sl_pct"] = 0.015
+        print(f"V8.8 B-TIER Scan {regime} {run_type}: SectorBuyMin {params['sector_buy_min']} SectorSellMax {params['sector_sell_max']} MaxSL {params['max_sl']}% Qty 50 pct")
+    else:
+        print(f"V8.8 A-TIER Scan {regime} {run_type}: SectorBuyMin {params['sector_buy_min']} SectorSellMax {params['sector_sell_max']} MaxSL {params['max_sl']}%")
     for sym in ALL_SCAN_STOCKS:
         try:
             df = get_data(sym, period="3mo", interval="1d")
@@ -870,7 +875,6 @@ def scan_stocks(regime, run_type):
                 continue
             if run_type == "MORNING" and rsi > 72 and regime != "STRONG BEAR":
                 continue
-            # V8.7: Sector - Get RSI, DON'T skip yet - filter AFTER direction is known
             sector_ok = True; sector_rsi = 0; sec_sym = SECTOR_MAP.get(sym)
             if sec_sym:
                 sector_rsi = get_sector_rsi(sec_sym)
@@ -879,7 +883,6 @@ def scan_stocks(regime, run_type):
                     sc = sec['Close']; se20 = float(ema(sc, 20).iloc[-1]); slast = float(sc.iloc[-1])
                     if (slast > se20) != (last > e20):
                         sector_ok = False
-            # V8.7: PB CK - Check both BUY and SELL pullback, decide later by direction
             is_pb_buy = False; is_pb_sell = False
             try:
                 df_long = get_data(sym, period="2y", interval="1d")
@@ -889,9 +892,8 @@ def scan_stocks(regime, run_type):
             except Exception:
                 pass
             is_pb = is_pb_buy or is_pb_sell
-            # Sector overbought >72: Only allow BUY if perfect PB pullback - Bear SELL is allowed (weak sector is good for SELL)
-            if sector_rsi > 75 and is_pb_buy == False and regime == "STRONG BULL":
-                print(f"V8.7 SECTOR OVERBOUGHT SKIP {sym} - Sector RSI {sector_rsi:.1f} >75, No PB")
+            if sector_rsi > 75 and is_pb_buy == False and regime == "STRONG BULL" and not b_tier:
+                print(f"V8.8 SECTOR OVERBOUGHT SKIP {sym} - Sector RSI {sector_rsi:.1f} above 75, No PB")
                 continue
             score = 0; direction = None; strategy = ""; entry = last; bala_data = None; bala_avwp = False; avwp_val = 0; swing_low_val = 0
             if run_type == "MORNING" and regime in ["STRONG BULL", "SIDEWAYS", "TRANSITION", "VOLATILE"]:
@@ -900,18 +902,16 @@ def scan_stocks(regime, run_type):
                     bala_data = bd; bala_avwp = True; avwp_val = bd["avwp"]; swing_low_val = bd["swing_low"]
             if run_type == "BTST":
                 bt = bala_btst_1h_check(sym, regime)
-                if not bt.get("btst_valid"):
+                if not bt.get("btst_valid") and not b_tier:
                     print(f"BTST SKIP {sym} - {bt.get('reason')} AVWP {bt.get('avwp')} Close {bt.get('close')}")
                     continue
-                # V8.7: bala_full is BONUS, not gate - except Sideways where it is still required
                 df_full = get_data(sym, period="2y", interval="1d")
                 bf = bala_full_check(sym, df_full, regime) if df_full is not None else None
                 if bf:
                     bala_data = bf; bala_avwp = True; avwp_val = bf["avwp"]; swing_low_val = 0
-                elif params["btst_need_full"] and regime == "SIDEWAYS":
+                elif params["btst_need_full"] and regime == "SIDEWAYS" and not b_tier:
                     print(f"BTST SKIP {sym} - Sideways needs Bala Full")
                     continue
-            # V8.7: Regime-Adaptive Strategy
             if regime in ["SIDEWAYS", "VOLATILE"]:
                 if rng_pct < 1.2:
                     continue
@@ -937,7 +937,7 @@ def scan_stocks(regime, run_type):
                         direction = "SELL"; strategy = "Bear Breakdown"; score = 85
                     elif abs(last - e20) / last * 100 < 1.0:
                         direction = "SELL"; strategy = "Bear Pullback"; score = 80
-            else:  # TRANSITION
+            else:
                 lo, hi = params["rsi_buy"]
                 if last > e20 and last > e50 and lo < rsi < hi:
                     if last >= res * 0.995:
@@ -953,16 +953,15 @@ def scan_stocks(regime, run_type):
                     direction = "BUY"; strategy = "Bala AVWP Day"; score = 80
                 elif last < e20 and last < e50 and params["allow_sell"]:
                     direction = "SELL"; strategy = "Bala AVWP Day Short"; score = 80
-            # V8.7: SECTOR FILTER - AFTER direction - This is the fix for Bear/Sideways
             if direction == "BUY":
                 if sector_rsi > 0 and sector_rsi < params["sector_buy_min"]:
-                    print(f"V8.7 SECTOR SKIP BUY {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} < {params['sector_buy_min']} for {regime}")
+                    print(f"V8.8 SECTOR SKIP BUY {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} below {params['sector_buy_min']} for {regime}")
                     continue
                 if not params["allow_buy"]:
                     continue
             if direction == "SELL":
                 if sector_rsi > 0 and sector_rsi > params["sector_sell_max"]:
-                    print(f"V8.7 SECTOR SKIP SELL {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} > {params['sector_sell_max']} for {regime} (Sector too strong to short)")
+                    print(f"V8.8 SECTOR SKIP SELL {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} above {params['sector_sell_max']} for {regime} (Sector too strong to short)")
                     continue
                 if not params["allow_sell"]:
                     continue
@@ -974,16 +973,15 @@ def scan_stocks(regime, run_type):
                 score += 12; score = min(95, score)
                 if "Bala" not in strategy:
                     strategy = strategy + " + Bala AVWP"
-            # V8.7: PB Bonus - BUY uses is_pb_buy, SELL uses is_pb_sell
             pb_for_dir = is_pb_buy if direction == "BUY" else (is_pb_sell if direction == "SELL" else False)
             if pb_for_dir and direction:
                 score += 15; score = min(98, score); strategy = strategy + " + PB-EMA20 Pullback"
-                print(f"V8.7 PB BONUS {sym} {direction} SectorRSI {sector_rsi:.1f} Score {score}")
+                print(f"V8.8 PB BONUS {sym} {direction} SectorRSI {sector_rsi:.1f} Score {score}")
             if direction:
                 sl, tgt, sl_pct, plan = smart_sl(entry, sup, res, atr, direction, run_type, avwp_val, swing_low_val, max_sl_pct_override=params["smart_sl_pct"])
                 max_allowed = params["max_sl"]
                 if sl_pct > max_allowed or sl_pct < 0.3:
-                    print(f"V8.7 SL SKIP {sym} SL {sl_pct:.2f}% > Max {max_allowed}% for {regime}")
+                    print(f"V8.8 SL SKIP {sym} SL {sl_pct:.2f} pct above Max {max_allowed} pct for {regime}")
                     continue
                 entry_low = plan["entry_low"]; entry_high = plan["entry_high"]; tgt = plan["t2"]
                 qty = int(RISK_PER_TRADE // abs(entry - sl)) if abs(entry - sl) > 0 else 0
@@ -991,7 +989,10 @@ def scan_stocks(regime, run_type):
                     continue
                 if "Sideways" in strategy:
                     qty = qty // 2
-                results.append({"sym": sym.replace(".NS", ""), "entry": round(entry, 2), "entry_low": entry_low, "entry_high": entry_high, "sl": sl, "tgt": tgt, "t1": plan["t1"], "sl_pct": sl_pct, "dir": direction, "strat": strategy, "score": score, "rsi": round(rsi, 1), "sup": round(sup, 2), "res": round(res, 2), "rng": round(rng_pct, 2), "qty": qty, "src": "Upstox Live" if live_price else "Yahoo", "bala_avwp": bala_avwp, "bala_data": bala_data, "sector_rsi": round(sector_rsi, 1), "is_pb": pb_for_dir})
+                if b_tier:
+                    qty = max(1, qty // 2)
+                    strategy = strategy + " [B-TIER Relaxed]"
+                results.append({"sym": sym.replace(".NS", ""), "entry": round(entry, 2), "entry_low": entry_low, "entry_high": entry_high, "sl": sl, "tgt": tgt, "t1": plan["t1"], "sl_pct": sl_pct, "dir": direction, "strat": strategy, "score": score, "rsi": round(rsi, 1), "sup": round(sup, 2), "res": round(res, 2), "rng": round(rng_pct, 2), "qty": qty, "src": "Upstox Live" if live_price else "Yahoo", "bala_avwp": bala_avwp, "bala_data": bala_data, "sector_rsi": round(sector_rsi, 1), "is_pb": pb_for_dir, "tier": "B-TIER" if b_tier else "A-TIER"})
         except Exception as e:
             print(f"Scan fail {sym} {e}")
             continue
@@ -1019,7 +1020,7 @@ def main():
             run_type = "EOD"
         else:
             run_type = "MORNING"
-    print(f"Manual run - Treated as {run_type} at {now.strftime('%H:%M IST')} - Time guard disabled - V8.7")
+    print(f"Manual run - Treated as {run_type} at {now.strftime('%H:%M IST')} - Time guard disabled - V8.8")
     if run_type == "MORNING":
         run_label = "MORNING ENTRY - 09:45 IST"
     elif run_type == "BTST":
@@ -1043,24 +1044,30 @@ def main():
         print(f"Paper check skip {e}")
     paper_txt = format_paper_updates(paper_updates)
     is_thursday = now.weekday() == 3
-    print(f"V8.7 Run {run_type} {now} IST")
+    print(f"V8.8 Run {run_type} {now} IST")
     regime, adx_v, vix_v, nifty_last, regime_info, is_choppy, data_src = detect_regime_and_choppy()
     print(regime_info)
     print(f"Upstox Stats after Regime: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
     if is_choppy and run_type in ["MORNING", "BTST"]:
-        msg = (f"🚫 <b>FNO V8.7 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>CHOPPY - NO TRADE</b>\n{regime_info}\nReason: 3+/5 Choppy Tests True\nAction: <b>PROTECT CAPITAL - No Trade</b>\nNext Check: {'3:00 PM IST BTST' if run_type == 'MORNING' else 'Tomorrow 9:45 AM IST'}\n{paper_txt}{token_msg}")
+        msg = (f"🚫 <b>FNO V8.8 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>CHOPPY - NO TRADE</b>\n{regime_info}\nReason: 3 plus 5 Choppy Tests True\nAction: <b>PROTECT CAPITAL - No Trade</b>\nNext Check: {'3:00 PM IST BTST' if run_type == 'MORNING' else 'Tomorrow 9:45 AM IST'}\n{paper_txt}{token_msg}")
         send_tg(msg); print("Choppy - No Trade"); return
     if run_type == "EOD":
-        msg = (f"📊 <b>FNO V8.7 - EOD REPORT - 16:30 IST</b>\n📅 {now.strftime('%d-%m-%Y')}\nRegime Today: <b>{regime}</b>\n{regime_info}\nTomorrow Plan: {'Sideways - Buy at Support / Sell at Resistance, 50% size' if regime == 'SIDEWAYS' else ('Bear - Sell Weak Sectors Only, No Long BTST' if regime == 'STRONG BEAR' else regime)}\nThursday Note: {'Tomorrow is Friday - No BTST Today' if is_thursday else 'BTST allowed tomorrow if not Choppy'}\nV8.7 Adaptive: Bull SL 0.9/1.2% | Sideways SL 0.6/0.8% | Bear SL 0.9/1.2% | Sector BUY>=60 Bull / >=55 Sideways | Sector SELL<=50 Bear / <=45 Sideways\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
+        msg = (f"📊 <b>FNO V8.8 - EOD REPORT - 16:30 IST</b>\n📅 {now.strftime('%d-%m-%Y')}\nRegime Today: <b>{regime}</b>\n{regime_info}\nTomorrow Plan: {'Sideways - Buy at Support / Sell at Resistance, 50 pct size' if regime == 'SIDEWAYS' else ('Bear - Sell Weak Sectors Only, No Long BTST' if regime == 'STRONG BEAR' else regime)}\nThursday Note: {'Tomorrow is Friday - No BTST Today' if is_thursday else 'BTST allowed tomorrow if not Choppy'}\nV8.8 Adaptive: Bull SL 0.9/1.2 pct | Sideways SL 0.6/0.8 pct | Bear SL 0.9/1.2 pct | Sector BUY min 60 Bull / 55 Sideways | Sector SELL max 50 Bear / 45 Sideways\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
         send_tg(msg); print("EOD Sent"); return
     if run_type == "BTST" and is_thursday:
-        msg = (f"🚫 <b>FNO V8.7 - NO BTST - Thursday - 15:00 IST</b>\nRegime: {regime}\n{regime_info}\nReason: Thursday BTST = Friday Gap Risk High\nAction: Book all BTST, No new BTST\nNext: Tomorrow 9:45 AM IST\n{paper_txt}")
+        msg = (f"🚫 <b>FNO V8.8 - NO BTST - Thursday - 15:00 IST</b>\nRegime: {regime}\n{regime_info}\nReason: Thursday BTST = Friday Gap Risk High\nAction: Book all BTST, No new BTST\nNext: Tomorrow 9:45 AM IST\n{paper_txt}")
         send_tg(msg); print("Thursday No BTST"); return
-    picks = scan_stocks(regime, run_type)
-    print(f"Upstox Stats after Scan: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
+    picks = scan_stocks(regime, run_type, b_tier=False)
+    print(f"Upstox Stats after A-TIER Scan: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
+    tier_note = "A-TIER"
     if not picks:
-        msg = (f"📊 <b>FNO V8.7 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nReason: No stock passed - SL too high / Gap >1.5% / Sector Disagree (V8.7 Adaptive) / Range too small / BTST below AVWP / RSI Overheated\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
-        send_tg(msg); print("No picks"); return
+        print("V8.8 A-TIER 0 picks - Trying B-TIER Fallback")
+        picks = scan_stocks(regime, run_type, b_tier=True)
+        tier_note = "B-TIER Relaxed - 50 pct Size"
+        print(f"Upstox Stats after B-TIER Scan: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
+    if not picks:
+        msg = (f"📊 <b>FNO V8.8 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nReason: No stock passed - A-TIER and B-TIER both empty - SL too high / Gap above 1.5 pct / Sector Disagree / Range too small / BTST below AVWP / RSI Overheated\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
+        send_tg(msg); print("No picks - A and B tier empty"); return
     btst_plans = {}
     if run_type == "BTST":
         for p in picks:
@@ -1078,27 +1085,27 @@ def main():
         if run_type == "BTST":
             extra = "\n⏰ Sell: Tomorrow 9:45 AM IST | SL: Close-Based - Exit only if 2x 15-min closes below SL" if p['dir'] == "BUY" else "\n⏰ Sell BTST Short - Cover Tomorrow 9:45 AM IST - PAPER ONLY, No Real Short"
         if "Sideways" in p['strat']:
-            extra += "\n⚠️ Sideways - 50% Size - Book at VWAP / Mid"
+            extra += "\n⚠️ Sideways - 50 pct Size - Book at VWAP / Mid"
         paper_line = ""
         if run_type == "BTST":
             plan = btst_plans.get(p['sym'])
             if plan:
                 if p['dir'] == "BUY":
-                    paper_line = f"\n📝 PAPER BTST: Buy Avg {plan['entry']} | SL GTT {plan['sl_gtt']} (100%) | T1 GTT {plan['t1']} (50%) | T2 GTT {plan['t2']} (50%) | Qty {p['qty']} VIRTUAL - No real order"
+                    paper_line = f"\n📝 PAPER BTST: Buy Avg {plan['entry']} | SL GTT {plan['sl_gtt']} (100 pct) | T1 GTT {plan['t1']} (50 pct) | T2 GTT {plan['t2']} (50 pct) | Qty {p['qty']} VIRTUAL - No real order"
                 else:
                     paper_line = f"\n📝 PAPER: SELL BTST not tracked as Paper Long - GTT for info only: SL {plan['sl_gtt']} T1 {plan['t1']} T2 {plan['t2']}"
-        bala_tag = " 🟢 BALA AVWP" if p.get("bala_avwp") else ""; pb_tag = " 📌 PB-EMA20" if p.get("is_pb") else ""
+        bala_tag = " 🟢 BALA AVWP" if p.get("bala_avwp") else ""; pb_tag = " 📌 PB-EMA20" if p.get("is_pb") else ""; tier_tag = f" [{p.get('tier','A-TIER')}]"
         bala_line = ""
         if p.get("bala_data") and p["bala_data"].get("avwp"):
             bala_line = f"\nAVWP Rs {p['bala_data']['avwp']} | SL_AVWP Rs {p['bala_data'].get('sl_avwp', p['sl'])} Early Entry"
         sector_line = f"\nSector RSI {p.get('sector_rsi', 0)} | Regime {regime}" if p.get('sector_rsi', 0) else f"\nRegime {regime}"
         t1_val = p.get("t1", round(p['entry'] + (p['tgt'] - p['entry']) * 0.5, 2))
-        lines.append(f"\n{i}. {emoji} <b>{p['dir']} {p['sym']}</b> @ Rs {p['entry']} [{p['src']}]{bala_tag}{pb_tag}\nStrategy: {p['strat']} | Score: {p['score']}/100 | RSI {p['rsi']}{sector_line}{bala_line}\nEntry: {p.get('entry_low', p['entry'])}-{p.get('entry_high', p['entry'])} (Early) | Support Rs {p['sup']} | Resistance Rs {p['res']} | Range {p['rng']}%\nSmart SL Rs {p['sl']} ({p['sl_pct']}% - Adaptive, Buffered, Anti-Hunt, Non-Round)\nT1 Rs {t1_val} (1.5R) | Target Rs {p['tgt']} (2.5R)\nQty: {p['qty']} (Risk Rs {abs(p['entry']-p['sl'])*p['qty']:.0f})\nTrailing: Book 50% at T1, Move SL to Breakeven{extra}{paper_line}")
-    action_note = "BUY TODAY - Sell Tomorrow 9:45 AM IST" if run_type == "BTST" else "Entry Now - 9:45 AM IST - Do NOT Chase if Gap >1.5% - Entry AVWP ke paas hi lo"
+        lines.append(f"\n{i}. {emoji} <b>{p['dir']} {p['sym']}</b> at Rs {p['entry']} [{p['src']}]{bala_tag}{pb_tag}{tier_tag}\nStrategy: {p['strat']} | Score: {p['score']}/100 | RSI {p['rsi']}{sector_line}{bala_line}\nEntry: {p.get('entry_low', p['entry'])}-{p.get('entry_high', p['entry'])} (Early) | Support Rs {p['sup']} | Resistance Rs {p['res']} | Range {p['rng']} pct\nSmart SL Rs {p['sl']} ({p['sl_pct']} pct - Adaptive, Buffered, Anti-Hunt, Non-Round)\nT1 Rs {t1_val} (1.5R) | Target Rs {p['tgt']} (2.5R)\nQty: {p['qty']} (Risk Rs {abs(p['entry']-p['sl'])*p['qty']:.0f})\nTrailing: Book 50 pct at T1, Move SL to Breakeven{extra}{paper_line}")
+    action_note = "BUY TODAY - Sell Tomorrow 9:45 AM IST" if run_type == "BTST" else "Entry Now - 9:45 AM IST - Do NOT Chase if Gap above 1.5 pct - Entry AVWP ke paas hi lo"
     paper_header = "\n<b>PAPER TRADE ONLY - BTST</b> - No real order placed\n" if run_type == "BTST" else ""
-    msg = (f"📊 <b>FNO V8.7 - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1% per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ Smart SL: Adaptive - Bull 0.9/1.2% / Sideways 0.6/0.8% / Bear 0.9/1.2%. SL is hidden below Support + Buffer. Exit only on 2x 15-min closes below SL (ignore wick).\n{token_msg}")
+    msg = (f"📊 <b>FNO V8.8 - {run_label} - {tier_note}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1 pct per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ Smart SL: Adaptive - Bull 0.9/1.2 pct / Sideways 0.6/0.8 pct / Bear 0.9/1.2 pct / B-TIER up to 1.5 pct. SL is hidden below Support + Buffer. Exit only on 2x 15-min closes below SL (ignore wick).\n{token_msg}")
     send_tg(msg)
-    print(f"V8.7 Complete - {len(picks)} picks sent | Upstox Final: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
+    print(f"V8.8 Complete - {len(picks)} picks sent - {tier_note} | Upstox Final: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
 
 if __name__ == "__main__":
     try:
@@ -1106,6 +1113,7 @@ if __name__ == "__main__":
     except Exception as e:
         print(traceback.format_exc())
         try:
-            send_tg(f"⚠️ V8.7 Error: {e}")
+            send_tg(f"⚠️ V8.8 Error: {e}")
         except:
             pass
+
