@@ -1,4 +1,4 @@
-name: FNO V8.5 - Trader - IST
+name: FNO V8.6 - Trader - IST
 on:
   schedule:
     - cron: '15 4 * * 1-5'   # 9:45 AM IST - MORNING
@@ -20,7 +20,7 @@ jobs:
           python-version: '3.10'
       - name: Install deps
         run: pip install --quiet yfinance pandas numpy requests pytz
-      - name: Run V8.5 - 3 Times Only
+      - name: Run V8.6 - 3 Times Only
         run: python main.py
         env:
           TELEGRAM_FNO_BOT_TOKEN: ${{ secrets.TELEGRAM_FNO_BOT_TOKEN }}
