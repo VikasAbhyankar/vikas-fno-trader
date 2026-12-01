@@ -1,20 +1,19 @@
 # ============================================================
-# FNO V8.5 FINAL - CLEAN - BOT 2 = TRADER ONLY
+# FNO V8.6 FINAL - CLEAN - BOT 2 = TRADER ONLY
 # Timing: 9:45 AM / 3:00 PM BTST / 4:30 PM IST - RUNS ANYTIME - NO TIME GUARD
 # Data: Upstox Live (V2 Analytical Token) + Yahoo Fallback
 # Capital: Rs 5L Paper, Risk 1% = Rs 5000, Max 2 Trades
 # Features: Regime + Choppy + Sideways S/R + Smart SL Anti-Hunt + Sector + Gap + Event + Trailing + Top 2
 #           + BALA AVWP: Day 15m AVWP +12, BTST 1H AVWP Filter +12
 #           + V8.5: EARLY ENTRY (AVWP/CMP-0.5%) + SMALL SL (Day 0.6% / BTST 0.8%) + T1=1.5R T2=2.5R + HIGH PROB
+#           + V8.6: SECTOR STRENGTH (Screener 1) + PB CK EMA20 PULLBACK (Screener 2) +15
 # PAPER TRADING ONLY - BTST only. No live order, No real GTT.
 # TIME GUARD: REMOVED - Manual run allowed anytime, any number of times.
-# CHANGELOG V8.5: COMPLETE REWRITE TO AVOID ANY ERROR
-# - Token UPSTOX_ACCESS_TOKEN (V3 expired) -> UPSTOX_ANALYTICAL_TOKEN (V2 1-year)
-# - Base v3 -> v2, Instrument Master + NSE ISIN fallback, Pipe URL-encoded
-# - 15m via 1m resample, 1h via 30m resample (Upstox only allows 1m / 30m)
-# - FNO list corrected to new names, Yahoo map added, Yahoo warnings suppressed
-# - get_data now tries Upstox first, then Yahoo
-# - Strategy logic unchanged from V8.4
+# CHANGELOG V8.6: ON TOP OF V8.5 - NO V8.5 LOGIC REMOVED
+# - Sector Strength: Sector D RSI 60-72 = Trade, <60 = SKIP (kills COFORGE/ADANIPORTS), >72 = Only Pullback
+# - PB CK 21-112026: EMA20>EMA50, Close>EMA200, Low<=EMA20*1.03, Close 0.97-1.02 EMA20, Close>Open, RSI 42-63, Close>100, VolEMA20>300k, Monthly RSI>60
+# - PB Pullback True = +15 score + tag "+ PB-EMA20 Pullback"
+# - SECTOR_MAP expanded + PB_STOCKS (11 stocks) scanned in addition to FNO list
 # ============================================================
 import os, json, requests, traceback, csv, gzip, warnings, logging, urllib.parse, io
 warnings.filterwarnings("ignore")
@@ -33,7 +32,7 @@ MAX_TRADES = 2
 
 BOT_TOKEN = os.getenv("TELEGRAM_FNO_BOT_TOKEN", "") or os.getenv("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID_ENV = os.getenv("TELEGRAM_FNO_CHAT_ID", "") or os.getenv("TELEGRAM_CHAT_ID", "")
-# V8.5 FIX: Analytical Token first, V2 only
+# V8.6 FIX: Analytical Token first, V2 only - ACCESS_TOKEN is Analytical Token, fallback works
 UPSTOX_TOKEN = os.getenv("UPSTOX_ANALYTICAL_TOKEN", "") or os.getenv("UPSTOX_ACCESS_TOKEN", "")
 UPSTOX_EXPIRY = os.getenv("UPSTOX_TOKEN_EXPIRY", "2027-11-14")
 UPSTOX_ENABLED = bool(UPSTOX_TOKEN and len(UPSTOX_TOKEN.strip()) > 10)
@@ -284,7 +283,6 @@ def get_upstox_candles(symbol, interval="day", days_back=365):
                 return None
             return resample_to_15m(df1)
         if interval == "1hour":
-            # V8.5 FIX: Upstox only allows 1minute / 30minute, NOT 1hour
             url = f"{UPSTOX_BASE}/historical-candle/intraday/{ikey_enc}/30minute"
             r = requests.get(url, headers=upstox_headers(), timeout=20)
             if r.status_code != 200:
@@ -319,14 +317,9 @@ def get_upstox_candles(symbol, interval="day", days_back=365):
         return None
 
 def upstox_candles(instrument_key, interval="15minute"):
-    # Kept for backward compatibility - now uses V2 + resample
     if not UPSTOX_ENABLED:
         return None
     try:
-        # instrument_key is already NSE_EQ|... - extract symbol
-        sym = instrument_key.split("|")[-1] if "|" in instrument_key else instrument_key
-        # Try to find symbol from map reverse - fallback to direct call
-        # For this wrapper, we call get_upstox_candles with symbol = sym (ISIN will not match, so use direct URL)
         ikey_enc = urllib.parse.quote(instrument_key, safe="")
         if interval == "15minute":
             url = f"{UPSTOX_BASE}/historical-candle/intraday/{ikey_enc}/1minute"
@@ -340,7 +333,6 @@ def upstox_candles(instrument_key, interval="15minute"):
             df15 = resample_to_15m(df)
             if df15 is None:
                 return None
-            # Return as list of candles for old callers
             out = []
             for idx, row in df15.iterrows():
                 out.append([idx.isoformat(), row["Open"], row["High"], row["Low"], row["Close"], row["Volume"]])
@@ -507,7 +499,28 @@ def format_paper_updates(paper_updates):
 # V8.5: Corrected FNO list - Old names replaced with new Upstox / NSE names
 FNO_STOCKS = ["RELIANCE.NS","TCS.NS","HDFCBANK.NS","INFY.NS","ICICIBANK.NS","SBIN.NS","LT.NS","ITC.NS","TITAN.NS","AXISBANK.NS","KOTAKBANK.NS","HINDUNILVR.NS","ASIANPAINT.NS","MARUTI.NS","BAJFINANCE.NS","BAJAJFINSV.NS","TATACARS.NS","TATASTEEL.NS","JSWSTEEL.NS","HINDALCO.NS","NTPC.NS","POWERGRID.NS","ONGC.NS","COALINDIA.NS","BPCL.NS","ADANIENT.NS","ADANIPORTS.NS","GRASIM.NS","ULTRACEMCO.NS","SHRIRAMFIN.NS","M&M.NS","EICHERMOT.NS","HEROMOTOCO.NS","BAJAJ-AUTO.NS","DRREDDY.NS","SUNPHARMA.NS","CIPLA.NS","DIVISLAB.NS","APOLLOHOSP.NS","WIPRO.NS","TECHM.NS","HCLTECH.NS","LTIM.NS","TATACONSUM.NS","NESTLEIND.NS","BRITANNIA.NS","VEDL.NS","SAIL.NS","NHPC.NS","TATAPOWER.NS","SIEMENS.NS","HAVELLS.NS","BEL.NS","HAL.NS","IRCTC.NS","ETERNAL.NS","PAYTM.NS","NYKAA.NS","DMART.NS","TRENT.NS","PIDILITIND.NS","AMBUJACEM.NS","ACC.NS","BHARTIARTL.NS","JIOFIN.NS","HDFCLIFE.NS","SBILIFE.NS","ICICIPRULI.NS","LICI.NS","RECLTD.NS","PFC.NS","CANBK.NS","PNB.NS","BANKBARODA.NS","INDUSINDBK.NS","FEDERALBNK.NS","IDFCFIRSTB.NS","MUTHOOTFIN.NS","CHOLAFIN.NS","TATACHEM.NS","UPL.NS","SRF.NS","PIIND.NS","ALKEM.NS","TORNTPHARM.NS","AUROPHARMA.NS","LUPIN.NS","BIOCON.NS","COLPAL.NS","DABUR.NS","MARICO.NS","GODREJCP.NS","UBL.NS","INDIGO.NS","UNITEDSPIRITS.NS","TATACOMM.NS","BOSCHLTD.NS","ABB.NS","CUMMINSIND.NS","LTTS.NS","PERSISTENT.NS","COFORGE.NS","MPHASIS.NS","HINDPETRO.NS","GAIL.NS","PETRONET.NS","IGL.NS","MGL.NS","CONCOR.NS","NMDC.NS","HINDCOPPER.NS","JINDALSTEL.NS","ASHOKLEY.NS","TVSMOTOR.NS","BALKRISIND.NS","MRF.NS","APOLLOTYRE.NS","EXIDEIND.NS","AMARA.NS","VOLTAS.NS","BLUESTARCO.NS","CROMPTON.NS","DIXON.NS","KAYNES.NS","CGPOWER.NS","SUZLON.NS","BHEL.NS","IRFC.NS","RVNL.NS","MAZDOCK.NS","COCHINSHIP.NS","HUDCO.NS","IREDA.NS","NBCC.NS","PNBHOUSING.NS","MANAPPURAM.NS","POONAWALLA.NS","ABCAPITAL.NS","AUBANK.NS","YESBANK.NS","UNIONBANK.NS","INDIANB.NS","BANKINDIA.NS","MAHABANK.NS","CENTRALBK.NS","IOB.NS","UCOBANK.NS","PSB.NS","J&KBANK.NS","KARURVYSYA.NS","CUB.NS","RBLBANK.NS","BANDHANBNK.NS"]
 
-SECTOR_MAP = {"RELIANCE.NS":"^CNXENERGY","HDFCBANK.NS":"^NSEBANK","ICICIBANK.NS":"^NSEBANK","SBIN.NS":"^NSEBANK","AXISBANK.NS":"^NSEBANK","KOTAKBANK.NS":"^NSEBANK","INFY.NS":"^CNXIT","TCS.NS":"^CNXIT","WIPRO.NS":"^CNXIT","TECHM.NS":"^CNXIT","HCLTECH.NS":"^CNXIT","TATACARS.NS":"^CNXAUTO","TATAMOTORS.NS":"^CNXAUTO","M&M.NS":"^CNXAUTO","MARUTI.NS":"^CNXAUTO","BAJAJ-AUTO.NS":"^CNXAUTO","HEROMOTOCO.NS":"^CNXAUTO","TATASTEEL.NS":"^CNXMETAL","JSWSTEEL.NS":"^CNXMETAL","HINDALCO.NS":"^CNXMETAL","SUNPHARMA.NS":"^CNXPHARMA","DRREDDY.NS":"^CNXPHARMA","CIPLA.NS":"^CNXPHARMA","DIVISLAB.NS":"^CNXPHARMA","ITC.NS":"^CNXFMCG","HINDUNILVR.NS":"^CNXFMCG","NESTLEIND.NS":"^CNXFMCG","TATAPOWER.NS":"^CNXENERGY","NTPC.NS":"^CNXENERGY","ONGC.NS":"^CNXENERGY","POWERGRID.NS":"^CNXENERGY"}
+# V8.6 NEW: PB CK 21-112026 - 11 Pullback stocks from your Chartink screener - scanned IN ADDITION to FNO
+PB_STOCKS = ["NUVAMA.NS","ZYDUSLIFE.NS","TIPSMUSIC.NS","SHRINGARMS.NS","MARINE.NS","DCBBANK.NS","SAREGAMA.NS","ADANIPORTS.NS","PVRINOX.NS","TITAN.NS","COFORGE.NS","LAURUSLABS.NS","KOVAI.NS","MANOMAY.NS"]
+# V8.6: Combined scan list - FNO + PB, deduped in scan_stocks
+ALL_SCAN_STOCKS = list(dict.fromkeys(FNO_STOCKS + PB_STOCKS))
+
+# V8.6 EXPANDED SECTOR_MAP - V8.5 map + PB CK + BULL ENTRY stocks
+SECTOR_MAP = {"RELIANCE.NS":"^CNXENERGY","HDFCBANK.NS":"^NSEBANK","ICICIBANK.NS":"^NSEBANK","SBIN.NS":"^NSEBANK","AXISBANK.NS":"^NSEBANK","KOTAKBANK.NS":"^NSEBANK","INFY.NS":"^CNXIT","TCS.NS":"^CNXIT","WIPRO.NS":"^CNXIT","TECHM.NS":"^CNXIT","HCLTECH.NS":"^CNXIT","TATACARS.NS":"^CNXAUTO","TATAMOTORS.NS":"^CNXAUTO","M&M.NS":"^CNXAUTO","MARUTI.NS":"^CNXAUTO","BAJAJ-AUTO.NS":"^CNXAUTO","HEROMOTOCO.NS":"^CNXAUTO","TATASTEEL.NS":"^CNXMETAL","JSWSTEEL.NS":"^CNXMETAL","HINDALCO.NS":"^CNXMETAL","SUNPHARMA.NS":"^CNXPHARMA","DRREDDY.NS":"^CNXPHARMA","CIPLA.NS":"^CNXPHARMA","DIVISLAB.NS":"^CNXPHARMA","ITC.NS":"^CNXFMCG","HINDUNILVR.NS":"^CNXFMCG","NESTLEIND.NS":"^CNXFMCG","TATAPOWER.NS":"^CNXENERGY","NTPC.NS":"^CNXENERGY","ONGC.NS":"^CNXENERGY","POWERGRID.NS":"^CNXENERGY",
+# V8.6 NEW
+"ZYDUSLIFE.NS":"^CNXPHARMA","LAURUSLABS.NS":"^CNXPHARMA","AUROPHARMA.NS":"^CNXPHARMA","LUPIN.NS":"^CNXPHARMA","TORNTPHARM.NS":"^CNXPHARMA","ALKEM.NS":"^CNXPHARMA","BIOCON.NS":"^CNXPHARMA",
+"APOLLOHOSP.NS":"^CNXHEALTHCARE","KOVAI.NS":"^CNXHEALTHCARE",
+"DCBBANK.NS":"^NSEBANK","FEDERALBNK.NS":"^NSEBANK","IDFCFIRSTB.NS":"^NSEBANK","INDUSINDBK.NS":"^NSEBANK","PNB.NS":"^NSEBANK","CANBK.NS":"^NSEBANK","BANKBARODA.NS":"^NSEBANK","YESBANK.NS":"^NSEBANK","AUBANK.NS":"^NSEBANK","CUB.NS":"^NSEBANK","RBLBANK.NS":"^NSEBANK","BANDHANBNK.NS":"^NSEBANK",
+"NUVAMA.NS":"^CNXFINANCE","BAJFINANCE.NS":"^CNXFINANCE","BAJAJFINSV.NS":"^CNXFINANCE","SHRIRAMFIN.NS":"^CNXFINANCE","CHOLAFIN.NS":"^CNXFINANCE","MUTHOOTFIN.NS":"^CNXFINANCE","RECLTD.NS":"^CNXFINANCE","PFC.NS":"^CNXFINANCE","JIOFIN.NS":"^CNXFINANCE",
+"TITAN.NS":"^CNXFMCG","BRITANNIA.NS":"^CNXFMCG","DABUR.NS":"^CNXFMCG","MARICO.NS":"^CNXFMCG","COLPAL.NS":"^CNXFMCG","GODREJCP.NS":"^CNXFMCG","TATACONSUM.NS":"^CNXFMCG","UBL.NS":"^CNXFMCG","UNITEDSPIRITS.NS":"^CNXFMCG","MANOMAY.NS":"^CNXFMCG",
+"MARINE.NS":"^CNXDEFENCE","BEL.NS":"^CNXDEFENCE","HAL.NS":"^CNXDEFENCE","MAZDOCK.NS":"^CNXDEFENCE","COCHINSHIP.NS":"^CNXDEFENCE",
+"COFORGE.NS":"^CNXIT","LTIM.NS":"^CNXIT","LTTS.NS":"^CNXIT","PERSISTENT.NS":"^CNXIT","MPHASIS.NS":"^CNXIT",
+"ADANIPORTS.NS":"^CNXINFRA","ADANIENT.NS":"^CNXINFRA","LT.NS":"^CNXINFRA","GRASIM.NS":"^CNXINFRA","ULTRACEMCO.NS":"^CNXINFRA","AMBUJACEM.NS":"^CNXINFRA","ACC.NS":"^CNXINFRA",
+"PVRINOX.NS":"^CNXMEDIA","TIPSMUSIC.NS":"^CNXMEDIA","SAREGAMA.NS":"^CNXMEDIA",
+"SHRINGARMS.NS":"^CNXFINANCE","EICHERMOT.NS":"^CNXAUTO","TVSMOTOR.NS":"^CNXAUTO","ASHOKLEY.NS":"^CNXAUTO","EXIDEIND.NS":"^CNXAUTO","APOLLOTYRE.NS":"^CNXAUTO","BALKRISIND.NS":"^CNXAUTO","MRF.NS":"^CNXAUTO","AMARA.NS":"^CNXAUTO","BOSCHLTD.NS":"^CNXAUTO",
+"VEDL.NS":"^CNXMETAL","SAIL.NS":"^CNXMETAL","NMDC.NS":"^CNXMETAL","HINDCOPPER.NS":"^CNXMETAL","JINDALSTEL.NS":"^CNXMETAL",
+"COALINDIA.NS":"^CNXENERGY","BPCL.NS":"^CNXENERGY","HINDPETRO.NS":"^CNXENERGY","GAIL.NS":"^CNXENERGY","PETRONET.NS":"^CNXENERGY","IGL.NS":"^CNXENERGY","MGL.NS":"^CNXENERGY","NHPC.NS":"^CNXENERGY","SIEMENS.NS":"^CNXENERGY","HAVELLS.NS":"^CNXENERGY","BHEL.NS":"^CNXENERGY","CGPOWER.NS":"^CNXENERGY","SUZLON.NS":"^CNXENERGY","DIXON.NS":"^CNXENERGY","KAYNES.NS":"^CNXENERGY","VOLTAS.NS":"^CNXENERGY","BLUESTARCO.NS":"^CNXENERGY","CROMPTON.NS":"^CNXENERGY","ABB.NS":"^CNXENERGY","CUMMINSIND.NS":"^CNXENERGY",
+"IRCTC.NS":"^CNXINFRA","IRFC.NS":"^CNXFINANCE","RVNL.NS":"^CNXINFRA","HUDCO.NS":"^CNXFINANCE","IREDA.NS":"^CNXFINANCE","NBCC.NS":"^CNXINFRA","PNBHOUSING.NS":"^CNXFINANCE","MANAPPURAM.NS":"^CNXFINANCE","POONAWALLA.NS":"^CNXFINANCE","ABCAPITAL.NS":"^CNXFINANCE",
+"ETERNAL.NS":"^CNXFMCG","PAYTM.NS":"^CNXFINANCE","NYKAA.NS":"^CNXFMCG","DMART.NS":"^CNXFMCG","TRENT.NS":"^CNXFMCG","PIDILITIND.NS":"^CNXFMCG","BHARTIARTL.NS":"^CNXENERGY","HDFCLIFE.NS":"^CNXFINANCE","SBILIFE.NS":"^CNXFINANCE","ICICIPRULI.NS":"^CNXFINANCE","LICI.NS":"^CNXFINANCE","TATACHEM.NS":"^CNXMETAL","UPL.NS":"^CNXMETAL","SRF.NS":"^CNXMETAL","PIIND.NS":"^CNXMETAL","INDIGO.NS":"^CNXINFRA","TATACOMM.NS":"^CNXENERGY","CONCOR.NS":"^CNXINFRA"}
 
 def send_tg(msg):
     if not BOT_TOKEN:
@@ -546,8 +559,6 @@ def get_data(sym, period="3mo", interval="1d"):
                 days_back = 5
             df_up = get_upstox_candles(sym, upstox_interval, days_back)
             if df_up is not None and len(df_up) >= 20:
-                # Fix column names to match Yahoo style (Open/High/Low/Close/Volume with capital first letter)
-                # get_upstox_candles already returns that format, just ensure index is DatetimeIndex
                 try:
                     live = upstox_live_price(to_upstox_key(sym))
                     if live and live > 0:
@@ -630,6 +641,52 @@ def safe_float(x, default=0.0):
         return float(x)
     except:
         return default
+
+# ========== V8.6 NEW: SECTOR + PB CK ==========
+_SECTOR_RSI_CACHE = {}
+def get_sector_rsi(sector_symbol):
+    # V8.6 Screener 1: Sector D RSI - cached per run, Yahoo only for indices (Upstox skips ^)
+    if sector_symbol in _SECTOR_RSI_CACHE:
+        return _SECTOR_RSI_CACHE[sector_symbol]
+    try:
+        df = get_data(sector_symbol, period="3mo", interval="1d")
+        if df is None or len(df) < 20:
+            _SECTOR_RSI_CACHE[sector_symbol] = 0
+            return 0
+        v = safe_float(rsi_calc(df['Close']).iloc[-1], 0)
+        _SECTOR_RSI_CACHE[sector_symbol] = v
+        return v
+    except Exception as e:
+        print(f"Sector RSI err {sector_symbol} {e}")
+        _SECTOR_RSI_CACHE[sector_symbol] = 0
+        return 0
+
+def is_pb_ck_pullback(df, sym=""):
+    # V8.6 Screener 2: PB CK 21-112026 - Pullback to EMA20 - Daily part only (Monthly checked in bala_full_check / scan)
+    # EMA20>EMA50, Close>EMA200, Low<=EMA20*1.03, Close 0.97-1.02 EMA20, Close>Open, RSI 42-63, Close>100, VolEMA20>300k
+    try:
+        if df is None or len(df) < 220:
+            return False
+        close = df['Close']
+        e20 = safe_float(ema(close, 20).iloc[-1])
+        e50 = safe_float(ema(close, 50).iloc[-1])
+        e200 = safe_float(ema(close, 200).iloc[-1])
+        c = safe_float(close.iloc[-1])
+        l = safe_float(df['Low'].iloc[-1])
+        o = safe_float(df['Open'].iloc[-1])
+        rsi_d = safe_float(rsi_calc(close).iloc[-1])
+        vol_ema20 = safe_float(df['Volume'].ewm(span=20, adjust=False).mean().iloc[-1])
+        if not (e20 > e50): return False
+        if not (c > e200): return False
+        if not (l <= e20 * 1.03): return False
+        if not (c >= e20 * 0.97 and c <= e20 * 1.02): return False
+        if not (c > o): return False
+        if not (42 <= rsi_d <= 63): return False
+        if not (c > 100 and vol_ema20 > 300000): return False
+        return True
+    except Exception as e:
+        print(f"PB CK err {sym} {e}")
+        return False
 
 def make_early_entry_small_sl(entry, avwp, atr, swing_low, run_type):
     max_sl_pct = 0.006 if run_type == "MORNING" else 0.008
@@ -862,7 +919,8 @@ def detect_regime_and_choppy():
 
 def scan_stocks(regime, run_type):
     results = []
-    for sym in FNO_STOCKS:
+    # V8.6: Scan FNO + PB CK stocks
+    for sym in ALL_SCAN_STOCKS:
         try:
             df = get_data(sym, period="3mo", interval="1d")
             if df is None or len(df) < 60:
@@ -893,9 +951,18 @@ def scan_stocks(regime, run_type):
                 continue
             if run_type == "MORNING" and rsi > 72:
                 continue
+            # ========== V8.6: SECTOR STRENGTH - SCREENER 1 ==========
             sector_ok = True
+            sector_rsi = 0
             sec_sym = SECTOR_MAP.get(sym)
             if sec_sym:
+                sector_rsi = get_sector_rsi(sec_sym)
+                # Sector RSI <60 = Weak sector -> SKIP even if stock looks good
+                # This kills COFORGE (IT), ADANIPORTS (Infra), PVRINOX (Media)
+                if sector_rsi > 0 and sector_rsi < 60:
+                    print(f"V8.6 SECTOR SKIP {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} <60 Weak")
+                    continue
+                # Old V8.5 sector direction check - kept
                 sec = get_data(sec_sym, period="1mo", interval="1d")
                 if sec is not None:
                     sc = sec['Close']
@@ -903,6 +970,19 @@ def scan_stocks(regime, run_type):
                     slast = float(sc.iloc[-1])
                     if (slast > se20) != (last > e20):
                         sector_ok = False
+            # ========== V8.6: PB CK PULLBACK - SCREENER 2 ==========
+            # Use 2y daily for EMA200 check inside is_pb_ck_pullback
+            is_pb = False
+            try:
+                df_long = get_data(sym, period="2y", interval="1d")
+                if df_long is not None:
+                    is_pb = is_pb_ck_pullback(df_long, sym)
+            except Exception:
+                is_pb = False
+            # Sector overbought >72: Only allow if perfect PB pullback, else skip fresh chase
+            if sector_rsi > 72 and not is_pb:
+                print(f"V8.6 SECTOR OVERBOUGHT SKIP {sym} - Sector RSI {sector_rsi:.1f} >72, No PB Pullback")
+                continue
             score = 0
             direction = None
             strategy = ""
@@ -979,6 +1059,12 @@ def scan_stocks(regime, run_type):
                 score = min(95, score)
                 if "Bala" not in strategy:
                     strategy = strategy + " + Bala AVWP"
+            # V8.6: PB CK Pullback Bonus - +15, but cap at 98 so BALA+PB does not overflow
+            if is_pb and direction == "BUY":
+                score += 15
+                score = min(98, score)
+                strategy = strategy + " + PB-EMA20 Pullback"
+                print(f"V8.6 PB BONUS {sym} SectorRSI {sector_rsi:.1f} Score {score}")
             if direction:
                 sl, tgt, sl_pct, plan = smart_sl(entry, sup, res, atr, direction, run_type, avwp_val, swing_low_val)
                 max_allowed = 0.65 if run_type == "MORNING" else 0.85
@@ -995,7 +1081,7 @@ def scan_stocks(regime, run_type):
                     continue
                 if "Sideways" in strategy:
                     qty = qty // 2
-                results.append({"sym": sym.replace(".NS", ""), "entry": round(entry, 2), "entry_low": entry_low, "entry_high": entry_high, "sl": sl, "tgt": tgt, "t1": plan["t1"], "sl_pct": sl_pct, "dir": direction, "strat": strategy, "score": score, "rsi": round(rsi, 1), "sup": round(sup, 2), "res": round(res, 2), "rng": round(rng_pct, 2), "qty": qty, "src": "Upstox Live" if live_price else "Yahoo", "bala_avwp": bala_avwp, "bala_data": bala_data})
+                results.append({"sym": sym.replace(".NS", ""), "entry": round(entry, 2), "entry_low": entry_low, "entry_high": entry_high, "sl": sl, "tgt": tgt, "t1": plan["t1"], "sl_pct": sl_pct, "dir": direction, "strat": strategy, "score": score, "rsi": round(rsi, 1), "sup": round(sup, 2), "res": round(res, 2), "rng": round(rng_pct, 2), "qty": qty, "src": "Upstox Live" if live_price else "Yahoo", "bala_avwp": bala_avwp, "bala_data": bala_data, "sector_rsi": round(sector_rsi, 1), "is_pb": is_pb})
         except Exception as e:
             print(f"Scan fail {sym} {e}")
             continue
@@ -1023,7 +1109,7 @@ def main():
             run_type = "EOD"
         else:
             run_type = "MORNING"
-    print(f"Manual run - Treated as {run_type} at {now.strftime('%H:%M IST')} - Time guard disabled - V8.5")
+    print(f"Manual run - Treated as {run_type} at {now.strftime('%H:%M IST')} - Time guard disabled - V8.6")
     if run_type == "MORNING":
         run_label = "MORNING ENTRY - 09:45 IST"
     elif run_type == "BTST":
@@ -1037,7 +1123,6 @@ def main():
         print(token_msg)
     else:
         print("No UPSTOX_ANALYTICAL_TOKEN - Using Yahoo only")
-    # V8.5: Preload Instrument Master + NSE ISIN
     load_instrument_map()
     load_nse_isin_map()
     paper_updates = []
@@ -1049,29 +1134,29 @@ def main():
         print(f"Paper check skip {e}")
     paper_txt = format_paper_updates(paper_updates)
     is_thursday = now.weekday() == 3
-    print(f"V8.5 Run {run_type} {now} IST")
+    print(f"V8.6 Run {run_type} {now} IST")
     regime, adx_v, vix_v, nifty_last, regime_info, is_choppy, data_src = detect_regime_and_choppy()
     print(regime_info)
     print(f"Upstox Stats after Regime: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
     if is_choppy and run_type in ["MORNING", "BTST"]:
-        msg = (f"🚫 <b>FNO V8.5 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>CHOPPY - NO TRADE</b>\n{regime_info}\nReason: 3+/5 Choppy Tests True\nAction: <b>PROTECT CAPITAL - No Trade</b>\nNext Check: {'3:00 PM IST BTST' if run_type == 'MORNING' else 'Tomorrow 9:45 AM IST'}\n{paper_txt}{token_msg}")
+        msg = (f"🚫 <b>FNO V8.6 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>CHOPPY - NO TRADE</b>\n{regime_info}\nReason: 3+/5 Choppy Tests True\nAction: <b>PROTECT CAPITAL - No Trade</b>\nNext Check: {'3:00 PM IST BTST' if run_type == 'MORNING' else 'Tomorrow 9:45 AM IST'}\n{paper_txt}{token_msg}")
         send_tg(msg)
         print("Choppy - No Trade")
         return
     if run_type == "EOD":
-        msg = (f"📊 <b>FNO V8.5 - EOD REPORT - 16:30 IST</b>\n📅 {now.strftime('%d-%m-%Y')}\nRegime Today: <b>{regime}</b>\n{regime_info}\nTomorrow Plan: {'Sideways - Buy at Support / Sell at Resistance, 50% size' if regime == 'SIDEWAYS' else regime}\nThursday Note: {'Tomorrow is Friday - No BTST Today' if is_thursday else 'BTST allowed tomorrow if not Choppy'}\nSmart SL: Day Max 0.6% / BTST Max 0.8% - Buffered, Non-Round, Close-Based\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
+        msg = (f"📊 <b>FNO V8.6 - EOD REPORT - 16:30 IST</b>\n📅 {now.strftime('%d-%m-%Y')}\nRegime Today: <b>{regime}</b>\n{regime_info}\nTomorrow Plan: {'Sideways - Buy at Support / Sell at Resistance, 50% size' if regime == 'SIDEWAYS' else regime}\nThursday Note: {'Tomorrow is Friday - No BTST Today' if is_thursday else 'BTST allowed tomorrow if not Choppy'}\nSmart SL: Day Max 0.6% / BTST Max 0.8% - Buffered, Non-Round, Close-Based\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
         send_tg(msg)
         print("EOD Sent")
         return
     if run_type == "BTST" and is_thursday:
-        msg = (f"🚫 <b>FNO V8.5 - NO BTST - Thursday - 15:00 IST</b>\nRegime: {regime}\n{regime_info}\nReason: Thursday BTST = Friday Gap Risk High\nAction: Book all BTST, No new BTST\nNext: Tomorrow 9:45 AM IST\n{paper_txt}")
+        msg = (f"🚫 <b>FNO V8.6 - NO BTST - Thursday - 15:00 IST</b>\nRegime: {regime}\n{regime_info}\nReason: Thursday BTST = Friday Gap Risk High\nAction: Book all BTST, No new BTST\nNext: Tomorrow 9:45 AM IST\n{paper_txt}")
         send_tg(msg)
         print("Thursday No BTST")
         return
     picks = scan_stocks(regime, run_type)
     print(f"Upstox Stats after Scan: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
     if not picks:
-        msg = (f"📊 <b>FNO V8.5 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nReason: No stock passed - SL too high / Gap >1.5% / Sector Disagree / Range too small / BTST below AVWP / RSI Overheated\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
+        msg = (f"📊 <b>FNO V8.6 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nReason: No stock passed - SL too high / Gap >1.5% / Sector Disagree / Range too small / BTST below AVWP / RSI Overheated / V8.6 Sector <60 / Sector Overbought No PB\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
         send_tg(msg)
         print("No picks")
         return
@@ -1103,16 +1188,18 @@ def main():
                 else:
                     paper_line = f"\n📝 PAPER: SELL BTST not tracked as Paper Long - GTT for info only: SL {plan['sl_gtt']} T1 {plan['t1']} T2 {plan['t2']}"
         bala_tag = " 🟢 BALA AVWP" if p.get("bala_avwp") else ""
+        pb_tag = " 📌 PB-EMA20" if p.get("is_pb") else ""
         bala_line = ""
         if p.get("bala_data") and p["bala_data"].get("avwp"):
             bala_line = f"\nAVWP Rs {p['bala_data']['avwp']} | SL_AVWP Rs {p['bala_data'].get('sl_avwp', p['sl'])} Early Entry"
+        sector_line = f"\nSector RSI {p.get('sector_rsi', 0)}" if p.get('sector_rsi', 0) else ""
         t1_val = p.get("t1", round(p['entry'] + (p['tgt'] - p['entry']) * 0.5, 2))
-        lines.append(f"\n{i}. {emoji} <b>{p['dir']} {p['sym']}</b> @ Rs {p['entry']} [{p['src']}]{bala_tag}\nStrategy: {p['strat']} | Score: {p['score']}/100 | RSI {p['rsi']}{bala_line}\nEntry: {p.get('entry_low', p['entry'])}-{p.get('entry_high', p['entry'])} (Early) | Support Rs {p['sup']} | Resistance Rs {p['res']} | Range {p['rng']}%\nSmart SL Rs {p['sl']} ({p['sl_pct']}% - Small, Buffered, Anti-Hunt, Non-Round)\nT1 Rs {t1_val} (1.5R) | Target Rs {p['tgt']} (2.5R)\nQty: {p['qty']} (Risk Rs {abs(p['entry']-p['sl'])*p['qty']:.0f})\nTrailing: Book 50% at T1, Move SL to Breakeven{extra}{paper_line}")
+        lines.append(f"\n{i}. {emoji} <b>{p['dir']} {p['sym']}</b> @ Rs {p['entry']} [{p['src']}]{bala_tag}{pb_tag}\nStrategy: {p['strat']} | Score: {p['score']}/100 | RSI {p['rsi']}{sector_line}{bala_line}\nEntry: {p.get('entry_low', p['entry'])}-{p.get('entry_high', p['entry'])} (Early) | Support Rs {p['sup']} | Resistance Rs {p['res']} | Range {p['rng']}%\nSmart SL Rs {p['sl']} ({p['sl_pct']}% - Small, Buffered, Anti-Hunt, Non-Round)\nT1 Rs {t1_val} (1.5R) | Target Rs {p['tgt']} (2.5R)\nQty: {p['qty']} (Risk Rs {abs(p['entry']-p['sl'])*p['qty']:.0f})\nTrailing: Book 50% at T1, Move SL to Breakeven{extra}{paper_line}")
     action_note = "BUY TODAY - Sell Tomorrow 9:45 AM IST" if run_type == "BTST" else "Entry Now - 9:45 AM IST - Do NOT Chase if Gap >1.5% - Entry AVWP ke paas hi lo"
     paper_header = "\n<b>PAPER TRADE ONLY - BTST</b> - No real order placed\n" if run_type == "BTST" else ""
-    msg = (f"📊 <b>FNO V8.5 - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1% per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ Smart SL: Day Max 0.6% / BTST Max 0.8%. SL is hidden below Support + Buffer. Exit only on 2x 15-min closes below SL (ignore wick).\n{token_msg}")
+    msg = (f"📊 <b>FNO V8.6 - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1% per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ Smart SL: Day Max 0.6% / BTST Max 0.8%. SL is hidden below Support + Buffer. Exit only on 2x 15-min closes below SL (ignore wick).\n{token_msg}")
     send_tg(msg)
-    print(f"V8.5 Complete - {len(picks)} picks sent | Upstox Final: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
+    print(f"V8.6 Complete - {len(picks)} picks sent | Upstox Final: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
 
 if __name__ == "__main__":
     try:
@@ -1120,6 +1207,6 @@ if __name__ == "__main__":
     except Exception as e:
         print(traceback.format_exc())
         try:
-            send_tg(f"⚠️ V8.5 Error: {e}")
+            send_tg(f"⚠️ V8.6 Error: {e}")
         except:
             pass
