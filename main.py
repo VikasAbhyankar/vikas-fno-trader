@@ -1,4 +1,4 @@
-============================================================
+#============================================================
 # FNO V8.8 FINAL - REGIME ADAPTIVE + TELEGRAM 400 FIX + B-TIER FALLBACK
 # Timing: 9:45 AM / 3:00 PM BTST / 4:30 PM IST - RUNS ANYTIME - NO TIME GUARD
 # Data: Upstox Live (V2 Analytical Token) + Yahoo Fallback
