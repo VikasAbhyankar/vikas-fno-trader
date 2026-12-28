@@ -1,0 +1,57 @@
+name: Proxy AVWAP Weekly Universe
+
+on:
+  schedule:
+    - cron: '30 4 * * 6'  # Saturday 10:00 AM IST = 04:30 UTC
+  workflow_dispatch:
+
+jobs:
+  build-universe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Build NSE Cash List if missing
+        run: |
+          if [ ! -f nse_cash_list.csv ]; then
+            echo "nse_cash_list.csv not found - building from Upstox Master..."
+            python build_nse_cash_list.py
+          else
+            echo "nse_cash_list.csv found - skipping build"
+            wc -l nse_cash_list.csv
+          fi
+        env:
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+
+      - name: Run Proxy AVWAP Scan - Full NSE Cash - 60 Day Sticky
+        run: python proxy_avwap_scan.py
+        env:
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+
+      - name: Save Universe Back to GitHub
+        run: |
+          git config user.name "AVWAP Bot"
+          git config user.email "avwap@github.com"
+          git add nse_cash_list.csv proxy_avwap_universe.csv avwap_universe.csv proxy_universe_summary.txt || true
+          git commit -m "AVWAP Universe $(date +%F) - Weekly - Full NSE Cash" || echo "No changes to commit"
+          git push || echo "Push failed"
+
+      - name: Send Summary to Telegram - All 3
+        run: |
+          MSG=$(cat proxy_universe_summary.txt)
+          for CHAT in "${{ secrets.TELEGRAM_CHAT_ID }}" "5239892901" "9000971028"; do
+            curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="$CHAT" \
+            -d text="$MSG"
+            echo "Sent to $CHAT"
+          done
