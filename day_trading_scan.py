@@ -1,5 +1,6 @@
 # day_trading_scan.py - DAY TRADING - Chartink 1D AGO
 # Universe: (Proxy AVWAP UNION F&O) MINUS Common
+# Run: Every day 8:30 AM IST, Telegram to all 3
 import os
 import time
 import gzip
@@ -67,13 +68,15 @@ def build_cash_list():
     rows = []
     for inst in data:
         if inst.get("exchange") == "NSE" and inst.get("segment") == "NSE_EQ":
+            if str(inst.get("instrument_type") or "").upper() != "EQ":
+                continue
             sym = str(inst.get("trading_symbol") or inst.get("name") or "").strip().upper()
             key = str(inst.get("instrument_key") or "").strip()
-            if sym and key:
+            if sym and key and "-" not in sym and "." not in sym:
                 rows.append({"symbol": sym, "instrument_key": key})
     df = pd.DataFrame(rows).drop_duplicates("symbol")
     df.to_csv("nse_cash_list.csv", index=False)
-    print(f"NSE Cash: {len(df)}")
+    print(f"NSE Cash stocks: {len(df)}")
     return df
 
 def build_fno_list(cash_df):
@@ -96,7 +99,7 @@ def build_fno_list(cash_df):
             rows.append({"symbol": s, "instrument_key": cash_map[s]})
     df = pd.DataFrame(rows)
     df.to_csv("fno_list.csv", index=False)
-    print(f"F&O: {len(df)}")
+    print(f"F&O stocks: {len(df)}")
     return df
 
 def build_universe():
@@ -175,6 +178,7 @@ def main():
             f9 = vol_last > 0.8 * vol_sma20
             if not (f1 and f2 and f3 and f4 and f5 and f6 and f7 and f8 and f9):
                 continue
+            # P/B only for stocks that passed all other filters - FAST
             pb = get_pb(sym)
             if pb is not None and pb <= 0.1:
                 continue
@@ -186,11 +190,10 @@ def main():
             t2 = round(entry + 2.0 * (entry - sl), 2)
             source = "ProxyOnly" if sym.upper() in proxy_syms else "F&OOnly"
             out.append({"Symbol": sym, "Close": entry, "PrevHigh": round(h1, 2), "Entry": entry, "SL": sl, "T1": t1, "T2": t2, "Risk%": round(risk, 2), "EMA8": round(ema8, 2), "EMA20": round(ema20, 2), "RSI9": round(rsi9, 1), "MonthlyRSI14": round(m_rsi14, 1), "VolRatio": round(vol_last / vol_sma20, 2) if vol_sma20 else 0, "PB": pb, "Source": source})
-            print(f"PASS {sym} Close {c:.2f} PrevHigh {h1:.2f} RSI9 {rsi9:.1f}")
+            print(f"PASS {sym} Close {c:.2f} PrevHigh {h1:.2f} RSI9 {rsi9:.1f} M-RSI {m_rsi14:.1f}")
         except Exception as e:
             print(f"Skip {sym}: {e}")
             continue
-        time.sleep(0.05)
     if out:
         df = pd.DataFrame(out).sort_values("Risk%", ascending=True)
     else:
