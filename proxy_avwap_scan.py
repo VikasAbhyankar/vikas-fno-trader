@@ -1,6 +1,7 @@
-# proxy_avwap_scan.py - PROXY AVWAP 20112026 - FULL NSE CASH VERSION
-# Run: Every Saturday - Keeps stocks that passed in last 60 days
-# Universe: nse_cash_list.csv (~2800 stocks) -> proxy_avwap_universe.csv
+# proxy_avwap_scan.py - PROXY AVWAP - BACKFILL 60 DAYS VERSION
+# First run (old empty) -> checks last 60 days history, fills universe at once
+# Normal Saturday run (old exists) -> checks only today + keeps 60d sticky
+# Universe: nse_cash_list.csv -> proxy_avwap_universe.csv + avwap_universe.csv
 import os, time, requests, pandas as pd, numpy as np, yfinance as yf
 from datetime import date, timedelta
 
@@ -9,10 +10,12 @@ HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}
 BASE = "https://api.upstox.com/v2/historical-candle"
 TODAY = date.today()
 TODAY_STR = TODAY.strftime("%Y-%m-%d")
+FROM_STR = (TODAY - timedelta(days=220)).strftime("%Y-%m-%d")
 UNIVERSE_FILE = "proxy_avwap_universe.csv"
 KEEP_DAYS = 60
 
 def get_candles(instrument_key, interval="day"):
+    # Fetch last ~220 days so we can backfill 60 days + need 50 EMA + 20 SMA history
     try:
         url = f"{BASE}/{instrument_key}/{interval}/1/{TODAY_STR}"
         r = requests.get(url, headers=HEADERS, timeout=30)
@@ -25,6 +28,21 @@ def get_candles(instrument_key, interval="day"):
         df["ts"] = pd.to_datetime(df["ts"])
         df = df.sort_values("ts").reset_index(drop=True)
         return df
+    except Exception:
+        return None
+
+def get_monthly(instrument_key):
+    try:
+        url = f"{BASE}/{instrument_key}/month/1/{TODAY_STR}"
+        r = requests.get(url, headers=HEADERS, timeout=30)
+        if r.status_code != 200:
+            return None
+        data = r.json().get("data", {}).get("candles", [])
+        if not data:
+            return None
+        df = pd.DataFrame(data, columns=["ts","open","high","low","close","volume","oi"])
+        df["ts"] = pd.to_datetime(df["ts"])
+        return df.sort_values("ts").reset_index(drop=True)
     except Exception:
         return None
 
@@ -47,29 +65,60 @@ def get_pb(symbol):
     except Exception:
         return None
 
+def check_day(d, i, m_rsi14):
+    # Check Proxy filters for day index i, using data up to i only
+    try:
+        close = d["close"]; high = d["high"]; vol = d["volume"]
+        if i < 60:
+            return False
+        c = float(close.iloc[i]); c1 = float(close.iloc[i-1])
+        h1 = float(high.iloc[i-1]); h5 = float(high.iloc[i-5])
+        ema20_s = ema(close, 20); ema50_s = ema(close, 50)
+        ema20 = float(ema20_s.iloc[i]); ema50 = float(ema50_s.iloc[i])
+        vol_sma20 = float(vol.rolling(20).mean().iloc[i])
+        rsi9_s = rsi(close, 9)
+        rsi9 = float(rsi9_s.iloc[i])
+        f1 = c > h1
+        f2 = c > h5
+        f3 = c > ema20
+        f4 = ema20 > ema50
+        f5 = float(vol.iloc[i]) > 1.5 * vol_sma20 if vol_sma20 else False
+        f6 = rsi9 > 55
+        f7 = c > 100
+        f8 = c > c1
+        f9 = m_rsi14 > 60
+        return bool(f1 and f2 and f3 and f4 and f5 and f6 and f7 and f8 and f9)
+    except Exception:
+        return False
+
 def main():
-    print(f"=== PROXY AVWAP SCAN - FULL NSE CASH - {TODAY_STR} ===")
+    print(f"=== PROXY AVWAP SCAN - BACKFILL - {TODAY_STR} ===")
     if os.path.exists("nse_cash_list.csv"):
         uni = pd.read_csv("nse_cash_list.csv")
         print(f"Universe: NSE Cash - {len(uni)} stocks")
     else:
         uni = pd.read_csv("nifty500_list.csv")
-        print(f"Fallback: Nifty 500 - {len(uni)} stocks - Run build_nse_cash_list.py first!")
+        print(f"Fallback: Nifty 500 - {len(uni)} stocks")
 
     old = pd.DataFrame()
+    is_backfill = False
     if os.path.exists(UNIVERSE_FILE):
         try:
             old = pd.read_csv(UNIVERSE_FILE)
-            if "first_seen" not in old.columns:
-                old["first_seen"] = TODAY_STR
-            if "last_seen" not in old.columns:
-                old["last_seen"] = TODAY_STR
-            old["first_seen"] = pd.to_datetime(old["first_seen"], errors="coerce")
-            old["last_seen"] = pd.to_datetime(old["last_seen"], errors="coerce")
-            print(f"Old universe loaded: {len(old)} stocks")
+            if len(old) == 0:
+                is_backfill = True
+                print("Old universe empty - BACKFILL MODE: checking last 60 days")
+            else:
+                old["first_seen"] = pd.to_datetime(old["first_seen"], errors="coerce")
+                old["last_seen"] = pd.to_datetime(old["last_seen"], errors="coerce")
+                print(f"Old universe loaded: {len(old)} stocks - NORMAL MODE: checking today only")
         except Exception as e:
-            print(f"Old universe read failed: {e}")
+            print(f"Old universe read failed: {e} - BACKFILL MODE")
             old = pd.DataFrame()
+            is_backfill = True
+    else:
+        is_backfill = True
+        print("No old universe - BACKFILL MODE: checking last 60 days")
 
     passed_today = []
     for idx, row in uni.iterrows():
@@ -77,71 +126,89 @@ def main():
         key = str(row["instrument_key"]).strip()
         try:
             d = get_candles(key, "day")
-            if d is None or len(d) < 60:
+            if d is None or len(d) < 70:
                 continue
-            m = get_candles(key, "month")
+            m = get_monthly(key)
             if m is None or len(m) < 15:
                 continue
-            close = d["close"]; high = d["high"]; vol = d["volume"]
-            c = float(close.iloc[-1])
-            c1 = float(close.iloc[-2])
-            h1 = float(high.iloc[-2])
-            h5 = float(high.iloc[-6])
-            ema20 = float(ema(close, 20).iloc[-1])
-            ema50 = float(ema(close, 50).iloc[-1])
-            vol_sma20 = float(vol.rolling(20).mean().iloc[-1])
-            rsi9 = float(rsi(close, 9).iloc[-1])
             m_rsi14 = float(rsi(m["close"], 14).iloc[-1])
 
-            f1 = c > h1
-            f2 = c > h5
-            f3 = c > ema20
-            f4 = ema20 > ema50
-            f5 = float(vol.iloc[-1]) > 1.5 * vol_sma20
-            f6 = rsi9 > 55
-            f7 = c > 100
-            f8 = c > c1
-            f9 = m_rsi14 > 60
-            if not (f1 and f2 and f3 and f4 and f5 and f6 and f7 and f8 and f9):
-                continue
-
-            pb = get_pb(sym)
-            if pb is not None and pb <= 1:
-                continue
-
-            passed_today.append({
-                "symbol": sym, "instrument_key": key,
-                "close": round(float(c),2),
-                "ema20": round(float(ema20),2),
-                "ema50": round(float(ema50),2),
-                "rsi9": round(float(rsi9),1),
-                "monthly_rsi14": round(float(m_rsi14),1),
-                "volume": int(vol.iloc[-1]),
-                "vol_sma20": int(vol_sma20),
-                "vol_ratio": round(float(vol.iloc[-1]/vol_sma20),2) if vol_sma20 else 0,
-                "pb": pb,
-                "first_seen": pd.to_datetime(TODAY_STR),
-                "last_seen": pd.to_datetime(TODAY_STR),
-                "status": "PASS_TODAY",
-                "days_in_universe": 1,
-            })
+            if is_backfill:
+                # Check last 60 trading days - keep FIRST pass as first_seen, LAST pass as last_seen
+                first_pass_idx = None
+                last_pass_idx = None
+                start_i = max(60, len(d) - 60)
+                for i in range(start_i, len(d)):
+                    if check_day(d, i, m_rsi14):
+                        if first_pass_idx is None:
+                            first_pass_idx = i
+                        last_pass_idx = i
+                if first_pass_idx is None:
+                    continue
+                # P/B check only once per stock that passed - FAST
+                pb = get_pb(sym)
+                if pb is not None and pb <= 1:
+                    continue
+                i = last_pass_idx
+                close = d["close"]
+                passed_today.append({
+                    "symbol": sym, "instrument_key": key,
+                    "close": round(float(close.iloc[i]),2),
+                    "ema20": round(float(ema(close, 20).iloc[i]),2),
+                    "ema50": round(float(ema(close, 50).iloc[i]),2),
+                    "rsi9": round(float(rsi(close, 9).iloc[i]),1),
+                    "monthly_rsi14": round(float(m_rsi14),1),
+                    "volume": int(d["volume"].iloc[i]),
+                    "vol_sma20": int(d["volume"].rolling(20).mean().iloc[i]),
+                    "vol_ratio": round(float(d["volume"].iloc[i]/d["volume"].rolling(20).mean().iloc[i]),2),
+                    "pb": pb,
+                    "first_seen": pd.to_datetime(d["ts"].iloc[first_pass_idx]),
+                    "last_seen": pd.to_datetime(d["ts"].iloc[last_pass_idx]),
+                    "status": "PASS_TODAY" if last_pass_idx == len(d)-1 else "KEPT_OLD - In 60d window",
+                    "days_in_universe": 1,
+                })
+            else:
+                # Normal mode - today only
+                i = len(d) - 1
+                if not check_day(d, i, m_rsi14):
+                    continue
+                pb = get_pb(sym)
+                if pb is not None and pb <= 1:
+                    continue
+                close = d["close"]
+                passed_today.append({
+                    "symbol": sym, "instrument_key": key,
+                    "close": round(float(close.iloc[i]),2),
+                    "ema20": round(float(ema(close, 20).iloc[i]),2),
+                    "ema50": round(float(ema(close, 50).iloc[i]),2),
+                    "rsi9": round(float(rsi(close, 9).iloc[i]),1),
+                    "monthly_rsi14": round(float(m_rsi14),1),
+                    "volume": int(d["volume"].iloc[i]),
+                    "vol_sma20": int(d["volume"].rolling(20).mean().iloc[i]),
+                    "vol_ratio": round(float(d["volume"].iloc[i]/d["volume"].rolling(20).mean().iloc[i]),2),
+                    "pb": pb,
+                    "first_seen": pd.to_datetime(TODAY_STR),
+                    "last_seen": pd.to_datetime(TODAY_STR),
+                    "status": "PASS_TODAY",
+                    "days_in_universe": 1,
+                })
             if idx % 100 == 0:
                 print(f"Progress {idx}/{len(uni)} - Passed so far {len(passed_today)}")
-        except Exception as e:
+        except Exception:
             continue
-        time.sleep(0.05)
+        time.sleep(0.02)
 
     passed_df = pd.DataFrame(passed_today)
-    print(f"Passed today: {len(passed_df)}")
+    print(f"Passed: {len(passed_df)} - Backfill={is_backfill}")
 
-    # FIX 1: Always create all 3 output files even when 0 passed + old empty
+    # ALWAYS create all 3 files, even when 0 passed
     if old.empty and passed_df.empty:
         cols = ["symbol","instrument_key","close","ema20","ema50","rsi9","monthly_rsi14","volume","vol_sma20","vol_ratio","pb","first_seen","last_seen","status","days_in_universe"]
         pd.DataFrame(columns=cols).to_csv(UNIVERSE_FILE, index=False)
         pd.DataFrame(columns=["symbol","instrument_key"]).to_csv("avwap_universe.csv", index=False)
         with open("proxy_universe_summary.txt","w") as f:
             f.write(f"PROXY AVWAP UNIVERSE - FULL NSE CASH - {TODAY_STR}\nTotal: 0 | New Pass Today: 0 | Kept Old: 0 | Removed >60d: 0\n")
-            f.write("New: None - No stock passed all 9 filters today. Universe empty - Day Trading will use Cash fallback tomorrow.\n")
+            f.write("New: None - No stock passed in last 60 days.\n")
         print("Passed 0 - Empty universe saved + summary created")
         return
 
