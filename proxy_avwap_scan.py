@@ -1,7 +1,4 @@
-# proxy_avwap_scan.py - PROXY AVWAP - BACKFILL 60 DAYS VERSION - FIXED UPSTOX URL
-# First run (old empty) -> checks last 60 days history, fills universe at once
-# Normal Saturday run (old exists) -> checks only today + keeps 60d sticky
-# Universe: nse_cash_list.csv -> proxy_avwap_universe.csv + avwap_universe.csv
+# proxy_avwap_scan.py - PROXY AVWAP - BACKFILL 60 DAYS VERSION - FIXED UPSTOX URL + TIMEZONE
 import os, time, requests, pandas as pd, numpy as np, yfinance as yf
 from datetime import date, timedelta
 
@@ -13,9 +10,17 @@ TODAY_STR = TODAY.strftime("%Y-%m-%d")
 UNIVERSE_FILE = "proxy_avwap_universe.csv"
 KEEP_DAYS = 60
 
+def to_naive(x):
+    # FIX: Upstox returns tz-aware timestamps (UTC+05:30), cutoff is tz-naive - strip tz
+    try:
+        t = pd.to_datetime(x, errors="coerce", utc=True)
+        if hasattr(t, "tz_localize"):
+            return t.tz_localize(None)
+        return t
+    except Exception:
+        return pd.to_datetime(x, errors="coerce")
+
 def get_candles(instrument_key, interval="day"):
-    # FIXED: Upstox format is /{key}/{interval}/{TO_DATE}/{FROM_DATE}
-    # Old code used /1/{TODAY} which returned 0-1 candles -> all stocks skipped -> 0 passed
     try:
         from_date = (TODAY - timedelta(days=220)).strftime("%Y-%m-%d")
         url = f"{BASE}/{instrument_key}/{interval}/{TODAY_STR}/{from_date}"
@@ -108,8 +113,8 @@ def main():
                 is_backfill = True
                 print("Old universe empty - BACKFILL MODE: checking last 60 days")
             else:
-                old["first_seen"] = pd.to_datetime(old["first_seen"], errors="coerce")
-                old["last_seen"] = pd.to_datetime(old["last_seen"], errors="coerce")
+                old["first_seen"] = pd.to_datetime(old["first_seen"], errors="coerce", utc=True).dt.tz_localize(None)
+                old["last_seen"] = pd.to_datetime(old["last_seen"], errors="coerce", utc=True).dt.tz_localize(None)
                 print(f"Old universe loaded: {len(old)} stocks - NORMAL MODE: checking today only")
         except Exception as e:
             print(f"Old universe read failed: {e} - BACKFILL MODE")
@@ -128,17 +133,11 @@ def main():
             d = get_candles(key, "day")
             if d is None or len(d) < 70:
                 skipped_no_data += 1
-                if idx < 5:
-                    print(f"DEBUG {sym}: daily len={len(d) if d is not None else None} - SKIPPED NO DATA")
                 continue
             m = get_monthly(key)
             if m is None or len(m) < 15:
                 skipped_no_data += 1
-                if idx < 5:
-                    print(f"DEBUG {sym}: monthly len={len(m) if m is not None else None} - SKIPPED")
                 continue
-            if idx < 5:
-                print(f"DEBUG {sym}: daily len={len(d)} monthly len={len(m)} OK")
             m_rsi14 = float(rsi(m["close"], 14).iloc[-1])
 
             if is_backfill:
@@ -169,8 +168,8 @@ def main():
                     "vol_sma20": int(vol_sma),
                     "vol_ratio": round(float(d["volume"].iloc[i]/vol_sma),2) if vol_sma else 0,
                     "pb": pb,
-                    "first_seen": pd.to_datetime(d["ts"].iloc[first_pass_idx]),
-                    "last_seen": pd.to_datetime(d["ts"].iloc[last_pass_idx]),
+                    "first_seen": to_naive(d["ts"].iloc[first_pass_idx]),
+                    "last_seen": to_naive(d["ts"].iloc[last_pass_idx]),
                     "status": "PASS_TODAY" if last_pass_idx == len(d)-1 else "KEPT_OLD - In 60d window",
                     "days_in_universe": 1,
                 })
@@ -214,7 +213,7 @@ def main():
         pd.DataFrame(columns=["symbol","instrument_key"]).to_csv("avwap_universe.csv", index=False)
         with open("proxy_universe_summary.txt","w") as f:
             f.write(f"PROXY AVWAP UNIVERSE - FULL NSE CASH - {TODAY_STR}\nTotal: 0 | New Pass Today: 0 | Kept Old: 0 | Removed >60d: 0\n")
-            f.write(f"New: None - No stock passed in last 60 days. Skipped no-data: {skipped_no_data} - Check Upstox URL / Token.\n")
+            f.write(f"New: None - No stock passed in last 60 days. Skipped no-data: {skipped_no_data}\n")
         print("Passed 0 - Empty universe saved + summary created")
         return
 
@@ -236,8 +235,8 @@ def main():
 
     cutoff = pd.to_datetime(TODAY) - timedelta(days=KEEP_DAYS)
     before = len(merged)
-    merged["last_seen"] = pd.to_datetime(merged["last_seen"], errors="coerce")
-    merged["first_seen"] = pd.to_datetime(merged["first_seen"], errors="coerce")
+    merged["last_seen"] = pd.to_datetime(merged["last_seen"], errors="coerce", utc=True).dt.tz_localize(None)
+    merged["first_seen"] = pd.to_datetime(merged["first_seen"], errors="coerce", utc=True).dt.tz_localize(None)
     merged = merged[merged["last_seen"] >= cutoff].copy()
     removed = before - len(merged)
     merged["days_in_universe"] = (pd.to_datetime(TODAY) - merged["first_seen"]).dt.days + 1
