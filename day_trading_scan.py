@@ -1,6 +1,5 @@
 # day_trading_scan.py - DAY TRADING - Chartink 1D AGO
-# Universe: (Proxy AVWAP UNION F&O) MINUS Common = Symmetric Difference
-# Run: Every day 8:30 AM IST, Telegram to all 3
+# Universe: (Proxy AVWAP UNION F&O) MINUS Common
 import os
 import time
 import gzip
@@ -16,6 +15,7 @@ HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}
 BASE = "https://api.upstox.com/v2/historical-candle"
 TODAY = date.today()
 TODAY_STR = TODAY.strftime("%Y-%m-%d")
+MASTER_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
 
 def get_candles(key, interval="day"):
     url = f"{BASE}/{key}/{interval}/1/{TODAY_STR}"
@@ -55,23 +55,40 @@ def get_pb(sym):
     except Exception:
         return None
 
-def build_fno_list():
+def get_master():
+    r = requests.get(MASTER_URL, timeout=120)
+    return json.loads(gzip.decompress(r.content))
+
+def build_cash_list():
+    if os.path.exists("nse_cash_list.csv"):
+        return pd.read_csv("nse_cash_list.csv")
+    print("Building NSE Cash list...")
+    data = get_master()
+    rows = []
+    for inst in data:
+        if inst.get("exchange") == "NSE" and inst.get("segment") == "NSE_EQ":
+            sym = str(inst.get("trading_symbol") or inst.get("name") or "").strip().upper()
+            key = str(inst.get("instrument_key") or "").strip()
+            if sym and key:
+                rows.append({"symbol": sym, "instrument_key": key})
+    df = pd.DataFrame(rows).drop_duplicates("symbol")
+    df.to_csv("nse_cash_list.csv", index=False)
+    print(f"NSE Cash: {len(df)}")
+    return df
+
+def build_fno_list(cash_df):
     if os.path.exists("fno_list.csv"):
         return pd.read_csv("fno_list.csv")
-    print("Building F&O list from Upstox Master...")
-    url = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
-    r = requests.get(url, timeout=120)
-    data = json.loads(gzip.decompress(r.content))
+    print("Building F&O list...")
+    data = get_master()
     fno_syms = set()
     for inst in data:
         if inst.get("exchange") == "NSE" and inst.get("segment") == "NSE_FO":
             u = inst.get("underlying_symbol") or inst.get("name")
             if u:
                 fno_syms.add(str(u).strip().upper())
-    cash_file = "nse_cash_list.csv" if os.path.exists("nse_cash_list.csv") else "nifty500_list.csv"
-    cash = pd.read_csv(cash_file)
     cash_map = {}
-    for s, k in zip(cash["symbol"], cash["instrument_key"]):
+    for s, k in zip(cash_df["symbol"], cash_df["instrument_key"]):
         cash_map[str(s).strip().upper()] = str(k).strip()
     rows = []
     for s in sorted(fno_syms):
@@ -79,42 +96,32 @@ def build_fno_list():
             rows.append({"symbol": s, "instrument_key": cash_map[s]})
     df = pd.DataFrame(rows)
     df.to_csv("fno_list.csv", index=False)
-    print(f"F&O stocks found: {len(df)}")
+    print(f"F&O: {len(df)}")
     return df
 
 def build_universe():
-    proxy = None
-    proxy_file = None
+    cash_df = build_cash_list()
     if os.path.exists("avwap_universe.csv"):
         proxy = pd.read_csv("avwap_universe.csv")
-        proxy_file = "avwap_universe.csv"
+        print(f"Proxy: avwap_universe.csv {len(proxy)}")
     elif os.path.exists("proxy_avwap_universe.csv"):
         proxy = pd.read_csv("proxy_avwap_universe.csv")
-        proxy_file = "proxy_avwap_universe.csv"
+        print(f"Proxy: proxy_avwap_universe.csv {len(proxy)}")
     else:
-        proxy = pd.read_csv("nifty500_list.csv")
-        proxy_file = "nifty500_list.csv (fallback)"
-    print(f"Proxy file: {proxy_file}, count: {len(proxy)}")
-
-    fno = build_fno_list()
-    print(f"F&O universe: {len(fno)}")
-
+        proxy = cash_df.copy()
+        print(f"Proxy: nse_cash_list.csv fallback {len(proxy)}")
+    fno = build_fno_list(cash_df)
+    print(f"F&O: {len(fno)}")
     proxy_syms = set(proxy["symbol"].astype(str).str.strip().str.upper())
     fno_syms = set(fno["symbol"].astype(str).str.strip().str.upper())
     common = proxy_syms & fno_syms
     keep_syms = (proxy_syms | fno_syms) - common
     print(f"Common removed: {len(common)}")
-    print(f"Final Day Trading Universe: {len(keep_syms)}")
-
+    print(f"Final Universe: {len(keep_syms)}")
     key_map = {}
-    for df in [proxy, fno]:
+    for df in [proxy, fno, cash_df]:
         for s, k in zip(df["symbol"], df["instrument_key"]):
             key_map[str(s).strip().upper()] = str(k).strip()
-    if os.path.exists("nse_cash_list.csv"):
-        cash = pd.read_csv("nse_cash_list.csv")
-        for s, k in zip(cash["symbol"], cash["instrument_key"]):
-            if str(s).strip().upper() in keep_syms:
-                key_map[str(s).strip().upper()] = str(k).strip()
     rows = []
     for s in sorted(keep_syms):
         if key_map.get(s):
@@ -157,7 +164,6 @@ def main():
             m_rsi14 = float(rsi(m["close"], 14).iloc[-1])
             vol_sma20 = float(vol.rolling(20).mean().iloc[-1])
             vol_last = float(vol.iloc[-1])
-
             f1 = c > h1 and c1 <= h1
             f2 = c1 < h2
             f3 = c2 < h3
@@ -179,29 +185,12 @@ def main():
             t1 = round(entry + 1.0 * (entry - sl), 2)
             t2 = round(entry + 2.0 * (entry - sl), 2)
             source = "ProxyOnly" if sym.upper() in proxy_syms else "F&OOnly"
-            out.append({
-                "Symbol": sym,
-                "Close": entry,
-                "PrevHigh": round(h1, 2),
-                "Entry": entry,
-                "SL": sl,
-                "T1": t1,
-                "T2": t2,
-                "Risk%": round(risk, 2),
-                "EMA8": round(ema8, 2),
-                "EMA20": round(ema20, 2),
-                "RSI9": round(rsi9, 1),
-                "MonthlyRSI14": round(m_rsi14, 1),
-                "VolRatio": round(vol_last / vol_sma20, 2) if vol_sma20 else 0,
-                "PB": pb,
-                "Source": source
-            })
-            print(f"PASS {sym} Close {c:.2f} PrevHigh {h1:.2f} RSI9 {rsi9:.1f} M-RSI {m_rsi14:.1f}")
+            out.append({"Symbol": sym, "Close": entry, "PrevHigh": round(h1, 2), "Entry": entry, "SL": sl, "T1": t1, "T2": t2, "Risk%": round(risk, 2), "EMA8": round(ema8, 2), "EMA20": round(ema20, 2), "RSI9": round(rsi9, 1), "MonthlyRSI14": round(m_rsi14, 1), "VolRatio": round(vol_last / vol_sma20, 2) if vol_sma20 else 0, "PB": pb, "Source": source})
+            print(f"PASS {sym} Close {c:.2f} PrevHigh {h1:.2f} RSI9 {rsi9:.1f}")
         except Exception as e:
             print(f"Skip {sym}: {e}")
             continue
         time.sleep(0.05)
-
     if out:
         df = pd.DataFrame(out).sort_values("Risk%", ascending=True)
     else:
