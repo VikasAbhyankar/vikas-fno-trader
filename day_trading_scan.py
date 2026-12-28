@@ -1,4 +1,4 @@
-# day_trading_scan.py - DAY TRADING - Chartink 1D AGO
+# day_trading_scan.py - DAY TRADING - Chartink 1D AGO - FIXED UPSTOX URL
 # Universe: (Proxy AVWAP UNION F&O) MINUS Common
 # Run: Every day 8:30 AM IST, Telegram to all 3
 import os
@@ -9,7 +9,7 @@ import requests
 import pandas as pd
 import numpy as np
 import yfinance as yf
-from datetime import date
+from datetime import date, timedelta
 
 TOKEN = os.getenv("UPSTOX_ACCESS_TOKEN")
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}
@@ -19,8 +19,14 @@ TODAY_STR = TODAY.strftime("%Y-%m-%d")
 MASTER_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
 
 def get_candles(key, interval="day"):
-    url = f"{BASE}/{key}/{interval}/1/{TODAY_STR}"
+    # FIXED: Upstox format is /{key}/{interval}/{TO_DATE}/{FROM_DATE}
+    # Old /1/{TODAY} returned 1 candle -> len<50 -> all skipped -> 0 picks
     try:
+        if interval == "day":
+            from_date = (TODAY - timedelta(days=220)).strftime("%Y-%m-%d")
+        else:  # month
+            from_date = (TODAY - timedelta(days=1100)).strftime("%Y-%m-%d")
+        url = f"{BASE}/{key}/{interval}/{TODAY_STR}/{from_date}"
         r = requests.get(url, headers=HEADERS, timeout=30)
         if r.status_code != 200:
             return None
@@ -178,7 +184,6 @@ def main():
             f9 = vol_last > 0.8 * vol_sma20
             if not (f1 and f2 and f3 and f4 and f5 and f6 and f7 and f8 and f9):
                 continue
-            # P/B only for stocks that passed all other filters - FAST
             pb = get_pb(sym)
             if pb is not None and pb <= 0.1:
                 continue
