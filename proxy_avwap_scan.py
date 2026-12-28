@@ -1,4 +1,4 @@
-# proxy_avwap_scan.py - PROXY AVWAP - BACKFILL 60 DAYS VERSION
+# proxy_avwap_scan.py - PROXY AVWAP - BACKFILL 60 DAYS VERSION - FIXED UPSTOX URL
 # First run (old empty) -> checks last 60 days history, fills universe at once
 # Normal Saturday run (old exists) -> checks only today + keeps 60d sticky
 # Universe: nse_cash_list.csv -> proxy_avwap_universe.csv + avwap_universe.csv
@@ -10,14 +10,15 @@ HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}
 BASE = "https://api.upstox.com/v2/historical-candle"
 TODAY = date.today()
 TODAY_STR = TODAY.strftime("%Y-%m-%d")
-FROM_STR = (TODAY - timedelta(days=220)).strftime("%Y-%m-%d")
 UNIVERSE_FILE = "proxy_avwap_universe.csv"
 KEEP_DAYS = 60
 
 def get_candles(instrument_key, interval="day"):
-    # Fetch last ~220 days so we can backfill 60 days + need 50 EMA + 20 SMA history
+    # FIXED: Upstox format is /{key}/{interval}/{TO_DATE}/{FROM_DATE}
+    # Old code used /1/{TODAY} which returned 0-1 candles -> all stocks skipped -> 0 passed
     try:
-        url = f"{BASE}/{instrument_key}/{interval}/1/{TODAY_STR}"
+        from_date = (TODAY - timedelta(days=220)).strftime("%Y-%m-%d")
+        url = f"{BASE}/{instrument_key}/{interval}/{TODAY_STR}/{from_date}"
         r = requests.get(url, headers=HEADERS, timeout=30)
         if r.status_code != 200:
             return None
@@ -33,7 +34,8 @@ def get_candles(instrument_key, interval="day"):
 
 def get_monthly(instrument_key):
     try:
-        url = f"{BASE}/{instrument_key}/month/1/{TODAY_STR}"
+        from_date = (TODAY - timedelta(days=1100)).strftime("%Y-%m-%d")
+        url = f"{BASE}/{instrument_key}/month/{TODAY_STR}/{from_date}"
         r = requests.get(url, headers=HEADERS, timeout=30)
         if r.status_code != 200:
             return None
@@ -66,18 +68,15 @@ def get_pb(symbol):
         return None
 
 def check_day(d, i, m_rsi14):
-    # Check Proxy filters for day index i, using data up to i only
     try:
         close = d["close"]; high = d["high"]; vol = d["volume"]
         if i < 60:
             return False
         c = float(close.iloc[i]); c1 = float(close.iloc[i-1])
         h1 = float(high.iloc[i-1]); h5 = float(high.iloc[i-5])
-        ema20_s = ema(close, 20); ema50_s = ema(close, 50)
-        ema20 = float(ema20_s.iloc[i]); ema50 = float(ema50_s.iloc[i])
+        ema20 = float(ema(close, 20).iloc[i]); ema50 = float(ema(close, 50).iloc[i])
         vol_sma20 = float(vol.rolling(20).mean().iloc[i])
-        rsi9_s = rsi(close, 9)
-        rsi9 = float(rsi9_s.iloc[i])
+        rsi9 = float(rsi(close, 9).iloc[i])
         f1 = c > h1
         f2 = c > h5
         f3 = c > ema20
@@ -121,20 +120,28 @@ def main():
         print("No old universe - BACKFILL MODE: checking last 60 days")
 
     passed_today = []
+    skipped_no_data = 0
     for idx, row in uni.iterrows():
         sym = str(row["symbol"]).strip()
         key = str(row["instrument_key"]).strip()
         try:
             d = get_candles(key, "day")
             if d is None or len(d) < 70:
+                skipped_no_data += 1
+                if idx < 5:
+                    print(f"DEBUG {sym}: daily len={len(d) if d is not None else None} - SKIPPED NO DATA")
                 continue
             m = get_monthly(key)
             if m is None or len(m) < 15:
+                skipped_no_data += 1
+                if idx < 5:
+                    print(f"DEBUG {sym}: monthly len={len(m) if m is not None else None} - SKIPPED")
                 continue
+            if idx < 5:
+                print(f"DEBUG {sym}: daily len={len(d)} monthly len={len(m)} OK")
             m_rsi14 = float(rsi(m["close"], 14).iloc[-1])
 
             if is_backfill:
-                # Check last 60 trading days - keep FIRST pass as first_seen, LAST pass as last_seen
                 first_pass_idx = None
                 last_pass_idx = None
                 start_i = max(60, len(d) - 60)
@@ -145,12 +152,12 @@ def main():
                         last_pass_idx = i
                 if first_pass_idx is None:
                     continue
-                # P/B check only once per stock that passed - FAST
                 pb = get_pb(sym)
                 if pb is not None and pb <= 1:
                     continue
                 i = last_pass_idx
                 close = d["close"]
+                vol_sma = float(d["volume"].rolling(20).mean().iloc[i])
                 passed_today.append({
                     "symbol": sym, "instrument_key": key,
                     "close": round(float(close.iloc[i]),2),
@@ -159,8 +166,8 @@ def main():
                     "rsi9": round(float(rsi(close, 9).iloc[i]),1),
                     "monthly_rsi14": round(float(m_rsi14),1),
                     "volume": int(d["volume"].iloc[i]),
-                    "vol_sma20": int(d["volume"].rolling(20).mean().iloc[i]),
-                    "vol_ratio": round(float(d["volume"].iloc[i]/d["volume"].rolling(20).mean().iloc[i]),2),
+                    "vol_sma20": int(vol_sma),
+                    "vol_ratio": round(float(d["volume"].iloc[i]/vol_sma),2) if vol_sma else 0,
                     "pb": pb,
                     "first_seen": pd.to_datetime(d["ts"].iloc[first_pass_idx]),
                     "last_seen": pd.to_datetime(d["ts"].iloc[last_pass_idx]),
@@ -168,7 +175,6 @@ def main():
                     "days_in_universe": 1,
                 })
             else:
-                # Normal mode - today only
                 i = len(d) - 1
                 if not check_day(d, i, m_rsi14):
                     continue
@@ -176,6 +182,7 @@ def main():
                 if pb is not None and pb <= 1:
                     continue
                 close = d["close"]
+                vol_sma = float(d["volume"].rolling(20).mean().iloc[i])
                 passed_today.append({
                     "symbol": sym, "instrument_key": key,
                     "close": round(float(close.iloc[i]),2),
@@ -184,8 +191,8 @@ def main():
                     "rsi9": round(float(rsi(close, 9).iloc[i]),1),
                     "monthly_rsi14": round(float(m_rsi14),1),
                     "volume": int(d["volume"].iloc[i]),
-                    "vol_sma20": int(d["volume"].rolling(20).mean().iloc[i]),
-                    "vol_ratio": round(float(d["volume"].iloc[i]/d["volume"].rolling(20).mean().iloc[i]),2),
+                    "vol_sma20": int(vol_sma),
+                    "vol_ratio": round(float(d["volume"].iloc[i]/vol_sma),2) if vol_sma else 0,
                     "pb": pb,
                     "first_seen": pd.to_datetime(TODAY_STR),
                     "last_seen": pd.to_datetime(TODAY_STR),
@@ -193,22 +200,21 @@ def main():
                     "days_in_universe": 1,
                 })
             if idx % 100 == 0:
-                print(f"Progress {idx}/{len(uni)} - Passed so far {len(passed_today)}")
+                print(f"Progress {idx}/{len(uni)} - Passed so far {len(passed_today)} - Skipped no-data {skipped_no_data}")
         except Exception:
             continue
         time.sleep(0.02)
 
     passed_df = pd.DataFrame(passed_today)
-    print(f"Passed: {len(passed_df)} - Backfill={is_backfill}")
+    print(f"Passed: {len(passed_df)} - Backfill={is_backfill} - Skipped no-data={skipped_no_data}")
 
-    # ALWAYS create all 3 files, even when 0 passed
     if old.empty and passed_df.empty:
         cols = ["symbol","instrument_key","close","ema20","ema50","rsi9","monthly_rsi14","volume","vol_sma20","vol_ratio","pb","first_seen","last_seen","status","days_in_universe"]
         pd.DataFrame(columns=cols).to_csv(UNIVERSE_FILE, index=False)
         pd.DataFrame(columns=["symbol","instrument_key"]).to_csv("avwap_universe.csv", index=False)
         with open("proxy_universe_summary.txt","w") as f:
             f.write(f"PROXY AVWAP UNIVERSE - FULL NSE CASH - {TODAY_STR}\nTotal: 0 | New Pass Today: 0 | Kept Old: 0 | Removed >60d: 0\n")
-            f.write("New: None - No stock passed in last 60 days.\n")
+            f.write(f"New: None - No stock passed in last 60 days. Skipped no-data: {skipped_no_data} - Check Upstox URL / Token.\n")
         print("Passed 0 - Empty universe saved + summary created")
         return
 
