@@ -1,4 +1,8 @@
-# pullback_choch_scan.py - PULLBACK + GRAB + CHoCH 1H + P&F TAG - Paper Only
+# pullback_choch_scan.py - PULLBACK + GRAB + CHoCH 1H + P&F TAG + RANGE CONTRACTION TAG - Paper Only
+# Universe: ONLY Proxy AVWAP - 219 stocks
+# Logic: Pullback to EMA21 1H + Liquidity Grab + CHoCH
+# Tag 1: P&F Bullish / Not Bullish - Video wala logic
+# Tag 2: Range Contraction - Kal ka Range < Parso ke Range ka 0.6 - CROSS OVER PB GEMINI wala logic
 import os, pandas as pd, numpy as np, requests
 from datetime import date, timedelta
 
@@ -21,33 +25,40 @@ def get_candles(key, interval, days):
 
 def ema(s,n): return s.ewm(span=n, adjust=False).mean()
 
-# --- NEW: P&F TAG - Filter NAHI, sirf Tag ---
-# Video wala 3% Box, Monthly logic ka Daily approximation
-# Bullish = Price ne pichle 2 P&F Highs tode hai
+# --- TAG 1: P&F - Filter NAHI, sirf Tag ---
 def pf_tag(d):
     try:
         if d is None or len(d) < 60: return "NOT BULLISH"
-        # 1% Box P&F - Daily pe
-        closes = d["close"].values
-        # Last 60 din ke 2 swing high
         last60 = d.iloc[-60:]
-        # P&F Double Top approximation: Price > pichle 2 swing high me se bada wala
-        # Aur price > EMA50 (Uptrend)
         h1 = float(last60["high"].max())
-        # Pichla high hatake dusra high
         h_without_max = last60[last60["high"] < h1]
         h2 = float(h_without_max["high"].max()) if len(h_without_max)>0 else h1
         c = float(d["close"].iloc[-1])
         e50 = float(ema(d["close"],50).iloc[-1])
-        # Bullish = Current price dono high ke upar + EMA50 ke upar
         if c > h1 and c > e50:
             return "BULLISH"
-        # Strong Bullish ke liye ek condition aur: Price ne 20 din me naya high banaya
         if c > h2 and c > e50 and c >= float(last60["high"].max())*0.98:
             return "BULLISH"
         return "NOT BULLISH"
     except:
         return "NOT BULLISH"
+
+# --- TAG 2: RANGE CONTRACTION - CROSS OVER PB GEMINI wala ---
+# Kal ka Range < Parso ke Range ka 0.6 = Squeeze hua, breakout ke pehle shanti
+def contraction_tag(d):
+    try:
+        if d is None or len(d) < 5: return "NO"
+        # d me last candle kal ki complete candle hai (aaj ki partial ko chhod ke)
+        # Last 2 complete candles ka range
+        r_yesterday = float(d["high"].iloc[-2] - d["low"].iloc[-2])
+        r_day_before = float(d["high"].iloc[-3] - d["low"].iloc[-3])
+        if r_day_before <= 0: return "NO"
+        ratio = r_yesterday / r_day_before
+        if ratio < 0.6:
+            return "YES"
+        return "NO"
+    except:
+        return "NO"
 
 def main():
     uni = pd.read_csv("avwap_universe.csv") if os.path.exists("avwap_universe.csv") else pd.read_csv("proxy_avwap_universe.csv")
@@ -79,24 +90,35 @@ def main():
             risk=entry-sl
             if risk<=0: continue
             t1=round(entry+risk,2); t2=round(entry+2*risk,2)
-            # TAG - Filter nahi, sirf info
-            tag = pf_tag(d)
-            grade = "A+ Trade - Full Qty" if tag=="BULLISH" else "Normal Trade - Half Qty"
-            out.append({"Symbol":sym,"Entry":entry,"SL":sl,"T1":t1,"T2":t2,"Risk%":round(risk/entry*100,2),"GrabLow":grab_low,"SwingHigh":swing_high,"PF":tag,"Grade":grade})
-            print(f"PASS {sym} Entry {c:.2f} PF:{tag}")
+            # TAGS - Dono Filter nahi, sirf Qty decide karne ke liye
+            tag_pf = pf_tag(d)
+            tag_con = contraction_tag(d)
+            # Grade: Dono YES = A++ | Ek YES = A+ | Dono NO = Normal
+            if tag_pf=="BULLISH" and tag_con=="YES":
+                grade = "A++ Trade - Full Qty - Strongest"
+            elif tag_pf=="BULLISH" or tag_con=="YES":
+                grade = "A+ Trade - Full Qty"
+            else:
+                grade = "Normal Trade - Half Qty"
+            out.append({"Symbol":sym,"Entry":entry,"SL":sl,"T1":t1,"T2":t2,"Risk%":round(risk/entry*100,2),"GrabLow":grab_low,"SwingHigh":swing_high,"PF":tag_pf,"Contraction":tag_con,"Grade":grade})
+            print(f"PASS {sym} Entry {c:.2f} PF:{tag_pf} Contraction:{tag_con}")
         except Exception as e: continue
-    # Sorting: BULLISH wale pehle, fir baki - Picks same rahenge
-    df=pd.DataFrame(out).sort_values(["PF","Risk%"], ascending=[True, True]) if out else pd.DataFrame()
-    # BULLISH ko upar lane ke liye - BULLISH < NOT BULLISH alphabetically, isliye sahi sort hoga
+    # Sorting: A++ pehle, fir A+, fir Normal - Picks same rahenge
+    df=pd.DataFrame(out) if out else pd.DataFrame()
+    if len(df)>0:
+        order = {"A++ Trade - Full Qty - Strongest":0, "A+ Trade - Full Qty":1, "Normal Trade - Half Qty":2}
+        df["sort"] = df["Grade"].map(order)
+        df = df.sort_values(["sort","Risk%"]).drop(columns=["sort"])
     df.to_csv("pullback_choch_today.csv", index=False)
     with open("pullback_choch_telegram.txt","w") as f:
         if len(df)==0:
             f.write(f"PULLBACK CHoCH 1H - {TODAY} - NO TRADE\nUniverse: {len(uni)} Proxy Only\nKoi stock ne Liquidity Grab + CHoCH nahi diya. Kal fir check.")
         else:
-            f.write(f"PULLBACK CHoCH 1H - {TODAY} - {len(df)} PICKS - Paper Only\nUniverse: {len(uni)} Proxy Only\nHilega-Milega Entry: CHoCH ke baad retrace pe entry.\nP&F Tag = Filter NAHI, sirf Qty decide karne ke liye.\n\n")
+            f.write(f"PULLBACK CHoCH 1H - {TODAY} - {len(df)} PICKS - Paper Only\nUniverse: {len(uni)} Proxy Only\nHilega-Milega Entry: CHoCH ke baad retrace pe entry.\nTags = Filter NAHI, sirf Qty decide karne ke liye.\n\n")
             for _,r in df.iterrows():
-                emoji = "✅" if r['PF']=="BULLISH" else "⚠️"
-                f.write(f"{r['Symbol']} - Entry {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | Risk {r['Risk%']}%\n{emoji} P&F: {r['PF']} - {r['Grade']}\n\n")
+                emoji_pf = "✅" if r['PF']=="BULLISH" else "⚠️"
+                emoji_con = "💪" if r['Contraction']=="YES" else "➖"
+                f.write(f"{r['Symbol']} - Entry {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | Risk {r['Risk%']}%\n{emoji_pf} P&F: {r['PF']} | {emoji_con} Contraction: {r['Contraction']}\n⭐ {r['Grade']}\n\n")
     print(f"TOTAL: {len(df)}")
 
 if __name__=="__main__": main()
