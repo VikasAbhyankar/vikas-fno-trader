@@ -1,0 +1,35 @@
+name: Swing Trading Scan
+on:
+  schedule:
+    - cron: '30 10 * * 1-5'  # 4:00 PM IST - after market, for next day swing
+  workflow_dispatch:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Run Swing Trading Scan
+        run: python swing_trading_scan.py
+        env:
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+      - name: Save Results
+        run: |
+          git config user.name "Swing Trading Bot"
+          git config user.email "swing@github.com"
+          git add swing_trading_today.csv swing_trading_universe.csv swing_trading_telegram.txt || true
+          git commit -m "Swing Trading $(date +%F)" || echo "No changes"
+          git push || echo "Push failed"
+      - name: Send to Telegram - All 3
+        run: |
+          MSG=$(cat swing_trading_telegram.txt)
+          for CHAT in "${{ secrets.TELEGRAM_FNO_CHAT_ID }}" "5239892901" "9000971028"; do
+            curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_FNO_BOT_TOKEN }}/sendMessage" -d chat_id="$CHAT" -d text="$MSG"
+            echo "Sent to $CHAT"
+          done
