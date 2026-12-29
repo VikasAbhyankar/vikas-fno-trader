@@ -1,21 +1,21 @@
 name: Day Trading Scan
 on:
   schedule:
-    - cron: '0 3 * * 1-5'  # 8:30 AM IST - Mon to Fri
+    - cron: '15 4 * * 1-5'  # 9:45 AM IST - Settled Scan + Gap Trap Short ke liye
   workflow_dispatch:
 jobs:
   scan:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: pip install -r requirements.txt
-      - name: Run Day Trading Scan
+      - name: Run Day Trading Scan - Long + Gap Trap Short
         run: python day_trading_scan.py
         env:
           UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
@@ -23,8 +23,8 @@ jobs:
         run: |
           git config user.name "Day Trading Bot"
           git config user.email "day@github.com"
-          git add day_trading_today.csv day_trading_universe.csv day_trading_telegram.txt || true
-          git commit -m "Day Trading $(date +%F)" || echo "No changes"
+          git add day_trading_today.csv day_gap_trap_short.csv day_trading_universe.csv day_trading_telegram.txt || true
+          git commit -m "Day Trading $(date +%F_%H-%M)" || echo "No changes"
           git push || echo "Push failed"
       - name: Send to Telegram - All 3
         run: |
@@ -35,7 +35,7 @@ jobs:
           chats = [os.environ['TG_CHAT1'], '5239892901', '9000971028']
           for chat in chats:
               r = requests.post(f'https://api.telegram.org/bot{token}/sendMessage', json={'chat_id': chat, 'text': msg})
-              print(chat, r.status_code, r.text[:200])
+              print(chat, r.status_code)
           "
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_FNO_BOT_TOKEN }}
