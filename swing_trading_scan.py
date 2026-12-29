@@ -1,6 +1,15 @@
-# swing_trading_scan.py - SWING TRADING - Chartink MTF RSI
+# swing_trading_scan.py - SWING TRADING - Chartink MTF RSI - CORRECTED
 # Universe: ONLY Proxy AVWAP (avwap_universe.csv) - NO F&O, NO NSE Cash fallback
-# Run: Every day 8:30 AM IST / after market, Telegram to all 3
+# Filters from Chartink screenshot (zoomed):
+# 1. EMA(Close,3) >= WMA(Close,21)
+# 2. SMA(Close,9) >= VWMA(20)  <- VWMA = Volume Weighted, NOT WMA. SMA 9, NOT 3.
+# 3. PB > 1
+# 4. RSI(9) crossed above prev RSI(9)
+# 5. EMA(RSI9,3) >= WMA(RSI9,21)
+# 6. Close > prev High
+# 7. Monthly RSI(14) > 60
+# 8. ADX(14) >= 20
+# 9. ADX(14) > prev ADX(14)
 import os, time, requests, pandas as pd, numpy as np, yfinance as yf
 from datetime import date, timedelta
 
@@ -11,7 +20,6 @@ TODAY = date.today()
 TODAY_STR = TODAY.strftime("%Y-%m-%d")
 
 def get_candles(key, interval="day"):
-    # FIXED Upstox URL: /{key}/{interval}/{TO}/{FROM}
     try:
         if interval == "day":
             from_date = (TODAY - timedelta(days=220)).strftime("%Y-%m-%d")
@@ -40,6 +48,11 @@ def wma(s, n):
     w = np.arange(1, n+1)
     return s.rolling(n).apply(lambda x: np.dot(x, w)/w.sum(), raw=True)
 
+def vwma(close, vol, n):
+    # Volume Weighted Moving Average - Chartink VWMA(20)
+    # VWMA = sum(Close * Volume) / sum(Volume) over n days
+    return (close * vol).rolling(n).sum() / vol.rolling(n).sum()
+
 def rsi(s, n=9):
     d = s.diff()
     up = d.clip(lower=0); dn = -d.clip(upper=0)
@@ -49,7 +62,6 @@ def rsi(s, n=9):
     return 100 - (100/(1+ru/rd))
 
 def adx(high, low, close, n=14):
-    # Wilder's ADX - same as Chartink ADX(14)
     tr1 = high - low
     tr2 = (high - close.shift(1)).abs()
     tr3 = (low - close.shift(1)).abs()
@@ -75,7 +87,6 @@ def get_pb(sym):
 
 def main():
     print(f"=== SWING TRADING SCAN - MTF RSI - {TODAY_STR} ===")
-    # UNIVERSE: ONLY PROXY - NO FALLBACK TO NSE CASH
     if os.path.exists("avwap_universe.csv"):
         uni = pd.read_csv("avwap_universe.csv")
         print(f"Proxy Universe: avwap_universe.csv {len(uni)} stocks")
@@ -103,30 +114,35 @@ def main():
             m = get_candles(key, "month")
             if m is None or len(m) < 15:
                 continue
-            close = d["close"]; high = d["high"]; low = d["low"]
+            close = d["close"]; high = d["high"]; low = d["low"]; vol = d["volume"]
             c = float(close.iloc[-1])
             h1 = float(high.iloc[-2])
 
-            # Chartink filters
+            # F1: EMA(Close,3) >= WMA(Close,21)
             ema_c3 = float(ema(close, 3).iloc[-1])
             wma_c21 = float(wma(close, 21).iloc[-1])
-            sma_c3 = float(sma(close, 3).iloc[-1])
-            wma_c20 = float(wma(close, 20).iloc[-1])
 
+            # F2: SMA(Close,9) >= VWMA(20) - CORRECTED
+            sma_c9 = float(sma(close, 9).iloc[-1])
+            vwma20 = float(vwma(close, vol, 20).iloc[-1])
+
+            # F4/F5: RSI
             rsi9_s = rsi(close, 9)
             rsi9 = float(rsi9_s.iloc[-1])
             rsi9_prev = float(rsi9_s.iloc[-2])
             ema_rsi3 = float(ema(rsi9_s, 3).iloc[-1])
             wma_rsi21 = float(wma(rsi9_s, 21).iloc[-1])
 
+            # F7: Monthly RSI
             m_rsi14 = float(rsi(m["close"], 14).iloc[-1])
 
+            # F8/F9: ADX
             adx_s = adx(high, low, close, 14)
             adx_now = float(adx_s.iloc[-1])
             adx_prev = float(adx_s.iloc[-2])
 
             f1 = ema_c3 >= wma_c21
-            f2 = sma_c3 >= wma_c20
+            f2 = sma_c9 >= vwma20
             f4 = rsi9 > rsi9_prev
             f5 = ema_rsi3 >= wma_rsi21
             f6 = c > h1
@@ -137,12 +153,11 @@ def main():
             if not (f1 and f2 and f4 and f5 and f6 and f7 and f8 and f9):
                 continue
 
-            # P/B only for passers - FAST
+            # F3: PB > 1 - only for passers
             pb = get_pb(sym)
             if pb is None or pb <= 1:
                 continue
 
-            # Swing Entry / SL - wider than Day Trading
             entry = round(c, 2)
             ema20 = float(ema(close, 20).iloc[-1])
             low3 = float(low.iloc[-3:].min())
