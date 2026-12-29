@@ -1,0 +1,48 @@
+name: Pullback CHoCH 1H Scan
+on:
+  schedule:
+    # 1H Candle Close - IST Time -> UTC Time
+    - cron: '45 4 * * 1-5'   # 10:15 AM IST - 1st 1H close
+    - cron: '45 5 * * 1-5'   # 11:15 AM IST - 2nd 1H close
+    - cron: '45 6 * * 1-5'   # 12:15 PM IST - 3rd 1H close
+    - cron: '45 7 * * 1-5'   # 1:15 PM IST - 4th 1H close
+    - cron: '45 8 * * 1-5'   # 2:15 PM IST - 5th 1H close
+    - cron: '45 9 * * 1-5'   # 3:15 PM IST - Last 1H close
+  workflow_dispatch:
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Run Pullback CHoCH 1H Scan
+        run: python pullback_choch_scan.py
+        env:
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+      - name: Save Results
+        run: |
+          git config user.name "Pullback CHoCH Bot"
+          git config user.email "pullback@github.com"
+          git add pullback_choch_today.csv pullback_choch_telegram.txt || true
+          git commit -m "Pullback CHoCH $(date +%F_%H-%M)" || echo "No changes"
+          git push || echo "Push failed"
+      - name: Send to Telegram - All 3
+        run: |
+          python3 -c "
+          import os, requests
+          msg = open('pullback_choch_telegram.txt').read()
+          token = os.environ['TG_TOKEN']
+          chats = [os.environ['TG_CHAT1'], '5239892901', '9000971028']
+          for chat in chats:
+              r = requests.post(f'https://api.telegram.org/bot{token}/sendMessage', json={'chat_id': chat, 'text': msg})
+              print(chat, r.status_code)
+          "
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_FNO_BOT_TOKEN }}
+          TG_CHAT1: ${{ secrets.TELEGRAM_FNO_CHAT_ID }}
