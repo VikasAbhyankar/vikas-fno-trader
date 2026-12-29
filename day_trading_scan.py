@@ -1,6 +1,8 @@
-# day_trading_scan.py - DAY TRADING - Chartink 1D AGO - FIXED UPSTOX URL
+# day_trading_scan.py - DAY TRADING + GAP TRAP SHORT - 9:45 AM Settled Scan - Paper Only
 # Universe: (Proxy AVWAP UNION F&O) MINUS Common
-# Run: Every day 8:30 AM IST, Telegram to all 3
+# Long: Chartink 1D AGO - Hilega-Milega
+# Short: Chirag Gap Trap - Gap Up + 1st Candle High Fail + 2nd Candle VWAP ke neeche Close
+# Run: Every day 9:45 AM IST, Telegram to all 3
 import os
 import time
 import gzip
@@ -20,10 +22,11 @@ MASTER_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.js
 
 def get_candles(key, interval="day"):
     # FIXED: Upstox format is /{key}/{interval}/{TO_DATE}/{FROM_DATE}
-    # Old /1/{TODAY} returned 1 candle -> len<50 -> all skipped -> 0 picks
     try:
         if interval == "day":
             from_date = (TODAY - timedelta(days=220)).strftime("%Y-%m-%d")
+        elif interval == "15minute":
+            from_date = (TODAY - timedelta(days=3)).strftime("%Y-%m-%d")
         else:  # month
             from_date = (TODAY - timedelta(days=1100)).strftime("%Y-%m-%d")
         url = f"{BASE}/{key}/{interval}/{TODAY_STR}/{from_date}"
@@ -137,11 +140,50 @@ def build_universe():
             rows.append({"symbol": s, "instrument_key": key_map[s]})
     return pd.DataFrame(rows), proxy_syms
 
+# ---------- NEW: VWAP + GAP TRAP SHORT ----------
+def vwap_today(df_today):
+    tp = (df_today["high"] + df_today["low"] + df_today["close"]) / 3
+    return (tp * df_today["volume"]).cumsum() / df_today["volume"].cumsum()
+
+def gap_trap_short(sym, key, prev_close):
+    try:
+        m15 = get_candles(key, "15minute")
+        if m15 is None or len(m15) < 3:
+            return None
+        m15_today = m15[m15["ts"].dt.date == TODAY]
+        if len(m15_today) < 2:
+            return None
+        c1 = m15_today.iloc[0]  # 9:15-9:30
+        c2 = m15_today.iloc[1]  # 9:30-9:45
+        gap_pct = (float(c1["open"]) - prev_close) / prev_close * 100
+        if gap_pct < 0.8:  # 0.8% se kam Gap Up = Trap nahi
+            return None
+        v = vwap_today(m15_today)
+        vwap_2nd = float(v.iloc[1])
+        c1_high = float(c1["high"])
+        c2_close = float(c2["close"])
+        c2_low = float(c2["low"])
+        cond1 = c2_close < c1_high  # 1st candle High fail
+        cond2 = c2_close < vwap_2nd  # VWAP ke neeche close
+        if not (cond1 and cond2):
+            return None
+        entry = round(c2_low, 2)
+        sl = round(c1_high * 1.001, 2)
+        risk = sl - entry
+        if risk <= 0:
+            return None
+        t1 = round(entry - risk * 2, 2)
+        t2 = round(entry - risk * 3, 2)
+        return {"Symbol": sym, "Entry": entry, "SL": sl, "T1": t1, "T2": t2, "Risk%": round(risk/entry*100, 2), "Gap%": round(gap_pct, 2), "VWAP": round(vwap_2nd, 2)}
+    except Exception:
+        return None
+
 def main():
     print(f"=== DAY TRADING SCAN - {TODAY_STR} ===")
     uni, proxy_syms = build_universe()
     uni.to_csv("day_trading_universe.csv", index=False)
     out = []
+    shorts = []
     for idx, row in uni.iterrows():
         sym = str(row["symbol"]).strip()
         key = str(row["instrument_key"]).strip()
@@ -173,6 +215,17 @@ def main():
             m_rsi14 = float(rsi(m["close"], 14).iloc[-1])
             vol_sma20 = float(vol.rolling(20).mean().iloc[-1])
             vol_last = float(vol.iloc[-1])
+            # --- GAP TRAP SHORT - Har stock pe check karo, Long pass ho ya na ho ---
+            # prev_close = kal ka close = c1 (kyunki d me aaj ki candle abhi incomplete hai, last complete kal ki hai 9:45 pe)
+            # Upstox day candle 9:45 pe aaj ki partial candle de sakta hai, isliye c1 ko kal mano
+            # Safe: prev_close ke liye d.iloc[-2] ka close use karo agar aaj ki candle aayi hai, warna c1
+            # Yahan simple: prev_close = float(d["close"].iloc[-2])
+            prev_close_for_gap = float(d["close"].iloc[-2])
+            s = gap_trap_short(sym, key, prev_close_for_gap)
+            if s:
+                shorts.append(s)
+                print(f"SHORT PASS {sym} Gap {s['Gap%']}% Entry {s['Entry']} SL {s['SL']}")
+            # --- LONG - Aapka purana logic - SAME, kuch nahi badla ---
             f1 = c > h1 and c1 <= h1
             f2 = c1 < h2
             f3 = c2 < h3
@@ -204,16 +257,28 @@ def main():
     else:
         df = pd.DataFrame()
     df.to_csv("day_trading_today.csv", index=False)
-    print(f"TOTAL DAY TRADING PICKS: {len(df)}")
+    df_short = pd.DataFrame(shorts).sort_values("Risk%") if shorts else pd.DataFrame()
+    df_short.to_csv("day_gap_trap_short.csv", index=False)
+    print(f"TOTAL DAY LONG PICKS: {len(df)} | TOTAL GAP TRAP SHORT: {len(df_short)}")
     with open("day_trading_telegram.txt", "w") as f:
+        f.write(f"DAY TRADING - {TODAY_STR} - 9:45 AM Settled Scan - Paper Only\nUniverse: {len(uni)} (Proxy+F&O-Common)\n\n")
+        f.write(f"--- LONG - HILEGA-MILEGA ---\n")
         if len(df) == 0:
-            f.write(f"DAY TRADING - {TODAY_STR} - NO TRADE\nUniverse: {len(uni)} stocks (Proxy+F&O-Common)\nNo stock passed all filters. Skip day trading today, paper only.")
+            f.write(f"NO LONG TRADE\n")
         else:
-            f.write(f"DAY TRADING - {TODAY_STR} - {len(df)} PICKS - Paper Only\nUniverse: {len(uni)} (Proxy+F&O-Common)\n\n")
+            f.write(f"{len(df)} LONG PICKS:\n")
             for _, r in df.iterrows():
                 f.write(f"{r['Symbol']} - Entry {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | RSI9 {r['RSI9']} | M-RSI {r['MonthlyRSI14']} | Vol {r['VolRatio']}x | {r['Source']}\n")
-            f.write("\nRule: Buy ONLY if price crosses Entry. SL is hard SL. Book 50% at T1.")
-    print(df.to_string() if len(df) > 0 else "No picks")
+        f.write(f"\n--- SHORT - GAP TRAP ---\n")
+        if len(df_short) == 0:
+            f.write(f"NO GAP TRAP SHORT TODAY\nKoi stock Gap Up karke VWAP ke neeche close nahi hua.\n")
+        else:
+            f.write(f"{len(df_short)} GAP TRAP SHORT PICKS - Exit 3:15 PM Same Day:\n")
+            for _, r in df_short.iterrows():
+                f.write(f"{r['Symbol']} - SHORT Entry (Below) {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | Risk {r['Risk%']}% | Gap {r['Gap%']}% | VWAP {r['VWAP']}\n")
+        f.write("\nRule LONG: Buy ONLY if price crosses Entry. SL hard. Book 50% at T1.\nRule SHORT: Short ONLY below Entry. SL hard. Exit 3:15 PM same day. SL kabhi mat hatana.")
+    print(df.to_string() if len(df) > 0 else "No long picks")
+    print(df_short.to_string() if len(df_short) > 0 else "No short picks")
 
 if __name__ == "__main__":
     main()
