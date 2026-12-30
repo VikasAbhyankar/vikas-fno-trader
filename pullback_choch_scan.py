@@ -1,8 +1,11 @@
-# pullback_choch_scan.py - PULLBACK + GRAB + CHoCH 1H + P&F TAG + RANGE CONTRACTION TAG - Paper Only
+# pullback_choch_scan.py - PULLBACK + GRAB + CHoCH 1H + P&F TAG + RANGE CONTRACTION TAG - V2 FIXED
 # Universe: ONLY Proxy AVWAP - 219 stocks
 # Logic: Pullback to EMA21 1H + Liquidity Grab + CHoCH
 # Tag 1: P&F Bullish / Not Bullish - Video wala logic
 # Tag 2: Range Contraction - Kal ka Range < Parso ke Range ka 0.6 - CROSS OVER PB GEMINI wala logic
+# FIX V2: 1. Dono Telegram file naam likhega - pullback_choch_telegram.txt + pullback_telegram.txt
+#         2. 0 picks pe bhi pura message likhega - Khali file nahi banegi - Telegram fail nahi hoga
+# Paper Only
 import os, pandas as pd, numpy as np, requests
 from datetime import date, timedelta
 
@@ -110,15 +113,35 @@ def main():
         df["sort"] = df["Grade"].map(order)
         df = df.sort_values(["sort","Risk%"]).drop(columns=["sort"])
     df.to_csv("pullback_choch_today.csv", index=False)
+    # --- TELEGRAM MESSAGE - V2 FIXED ---
+    # 0 picks pe bhi pura message banega - Khali nahi hoga
+    if len(df)==0:
+        signal = f"PULLBACK CHoCH 1H - {TODAY} - NO TRADE\n"
+        signal += f"Universe: {len(uni)} Proxy Only\n"
+        signal += f"TOTAL: 0\n\n"
+        signal += f"Koi stock ne Liquidity Grab + CHoCH nahi diya.\n"
+        signal += f"Kal fir check.\n\n"
+        signal += f"Reason: 1H Candle abhi close nahi hui hogi ya Grab + CHoCH dono ek saath nahi bane.\n"
+        signal += f"Agli Candle Close ke baad fir Run karo.\n\n"
+        signal += f"Paper Only"
+    else:
+        signal = f"PULLBACK CHoCH 1H - {TODAY} - {len(df)} PICKS - Paper Only\n"
+        signal += f"Universe: {len(uni)} Proxy Only\n"
+        signal += f"TOTAL: {len(df)}\n"
+        signal += f"Hilega-Milega Entry: CHoCH ke baad retrace pe entry.\n"
+        signal += f"Tags = Filter NAHI, sirf Qty decide karne ke liye.\n\n"
+        for _,r in df.iterrows():
+            emoji_pf = "✅" if r['PF']=="BULLISH" else "⚠️"
+            emoji_con = "💪" if r['Contraction']=="YES" else "➖"
+            signal += f"{r['Symbol']} - Entry {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | Risk {r['Risk%']}%\n"
+            signal += f"{emoji_pf} P&F: {r['PF']} | {emoji_con} Contraction: {r['Contraction']}\n"
+            signal += f"⭐ {r['Grade']}\n\n"
+    # FIX V2: Dono naam se file likho - Workflow chahe jo naam dhoondhe, milegi
     with open("pullback_choch_telegram.txt","w") as f:
-        if len(df)==0:
-            f.write(f"PULLBACK CHoCH 1H - {TODAY} - NO TRADE\nUniverse: {len(uni)} Proxy Only\nKoi stock ne Liquidity Grab + CHoCH nahi diya. Kal fir check.")
-        else:
-            f.write(f"PULLBACK CHoCH 1H - {TODAY} - {len(df)} PICKS - Paper Only\nUniverse: {len(uni)} Proxy Only\nHilega-Milega Entry: CHoCH ke baad retrace pe entry.\nTags = Filter NAHI, sirf Qty decide karne ke liye.\n\n")
-            for _,r in df.iterrows():
-                emoji_pf = "✅" if r['PF']=="BULLISH" else "⚠️"
-                emoji_con = "💪" if r['Contraction']=="YES" else "➖"
-                f.write(f"{r['Symbol']} - Entry {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | Risk {r['Risk%']}%\n{emoji_pf} P&F: {r['PF']} | {emoji_con} Contraction: {r['Contraction']}\n⭐ {r['Grade']}\n\n")
+        f.write(signal)
+    with open("pullback_telegram.txt","w") as f:
+        f.write(signal)
     print(f"TOTAL: {len(df)}")
+    print(f"Saved: pullback_choch_telegram.txt + pullback_telegram.txt - Length {len(signal)} chars")
 
 if __name__=="__main__": main()
