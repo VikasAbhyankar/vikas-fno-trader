@@ -1,7 +1,8 @@
-# day_trading_scan.py - DAY TRADING + GAP TRAP SHORT - 9:45 AM Settled Scan - Paper Only
+# day_trading_scan.py - DAY TRADING + GAP TRAP SHORT + SL SWEEP ENTRY - V2 - 9:45 AM Settled Scan - Paper Only
 # Universe: (Proxy AVWAP UNION F&O) MINUS Common
-# Long: Chartink 1D AGO - Hilega-Milega
-# Short: Chirag Gap Trap - Gap Up + 1st Candle High Fail + 2nd Candle VWAP ke neeche Close
+# Long: Chartink 1D AGO - Hilega-Milega - SAME, kuch nahi badla
+# Short: Chirag Gap Trap - Gap Up + 1st Candle High Fail + 2nd Candle VWAP ke neeche Close - SAME
+# NEW: Sweep Entry - SL Sweep + Reclaim - SL ke paas se kharido, Breakout se nahi
 # Run: Every day 9:45 AM IST, Telegram to all 3
 import os
 import time
@@ -140,31 +141,32 @@ def build_universe():
             rows.append({"symbol": s, "instrument_key": key_map[s]})
     return pd.DataFrame(rows), proxy_syms
 
-# ---------- NEW: VWAP + GAP TRAP SHORT ----------
+# ---------- VWAP + GAP TRAP SHORT - SAME ----------
 def vwap_today(df_today):
     tp = (df_today["high"] + df_today["low"] + df_today["close"]) / 3
     return (tp * df_today["volume"]).cumsum() / df_today["volume"].cumsum()
 
-def gap_trap_short(sym, key, prev_close):
+def gap_trap_short(sym, key, prev_close, m15=None):
     try:
-        m15 = get_candles(key, "15minute")
+        if m15 is None:
+            m15 = get_candles(key, "15minute")
         if m15 is None or len(m15) < 3:
             return None
         m15_today = m15[m15["ts"].dt.date == TODAY]
         if len(m15_today) < 2:
             return None
-        c1 = m15_today.iloc[0]  # 9:15-9:30
-        c2 = m15_today.iloc[1]  # 9:30-9:45
+        c1 = m15_today.iloc[0]
+        c2 = m15_today.iloc[1]
         gap_pct = (float(c1["open"]) - prev_close) / prev_close * 100
-        if gap_pct < 0.8:  # 0.8% se kam Gap Up = Trap nahi
+        if gap_pct < 0.8:
             return None
         v = vwap_today(m15_today)
         vwap_2nd = float(v.iloc[1])
         c1_high = float(c1["high"])
         c2_close = float(c2["close"])
         c2_low = float(c2["low"])
-        cond1 = c2_close < c1_high  # 1st candle High fail
-        cond2 = c2_close < vwap_2nd  # VWAP ke neeche close
+        cond1 = c2_close < c1_high
+        cond2 = c2_close < vwap_2nd
         if not (cond1 and cond2):
             return None
         entry = round(c2_low, 2)
@@ -178,8 +180,55 @@ def gap_trap_short(sym, key, prev_close):
     except Exception:
         return None
 
+# ---------- NEW: SL SWEEP ENTRY - V2 ----------
+def sweep_calc(sym, sl, breakout_entry, m15=None, key=None):
+    # Sweep Level = SL hi hai - Wahi jahan sabka SL laga hai
+    # Sweep Entry = SL * 1.01 - Reclaim ke baad kharido
+    # Sweep Low = SL * 0.99 - Yahan tak gir ke wapas aana chahiye
+    # Sweep SL = Sweep Low * 0.995 - Agar Sweep fail hua to nikal jao
+    sweep_level = round(sl, 2)
+    sweep_low_est = round(sl * 0.99, 2)
+    sweep_entry = round(sl * 1.01, 2)
+    sweep_sl = round(sweep_low_est * 0.995, 2)
+    sweep_risk = sweep_entry - sweep_sl
+    if sweep_risk <= 0:
+        sweep_risk = (breakout_entry - sl) * 0.4
+        sweep_sl = round(sweep_entry - sweep_risk, 2)
+    # Sweep T1 / T2 - Sweep Entry se - Risk kam hai isliye 2x aur 4x
+    sweep_t1 = round(sweep_entry + sweep_risk * 2.0, 2)
+    sweep_t2 = round(sweep_entry + sweep_risk * 4.0, 2)
+    # Sweep Trigger check - Aaj ke 15-min candle se - 9:45 AM tak
+    # Condition: Aaj ka Low <= SL gaya, aur Last Close > SL wapas aaya = Sweep + Reclaim
+    sweep_trigger = False
+    sweep_low_actual = sweep_low_est
+    try:
+        if m15 is None and key:
+            m15 = get_candles(key, "15minute")
+        if m15 is not None and len(m15) > 0:
+            m15_today = m15[m15["ts"].dt.date == TODAY]
+            if len(m15_today) > 0:
+                today_low = float(m15_today["low"].min())
+                today_close = float(m15_today["close"].iloc[-1])
+                sweep_low_actual = round(today_low, 2)
+                if today_low <= sl and today_close > sl:
+                    sweep_trigger = True
+    except:
+        pass
+    if sweep_trigger:
+        status = "SWEEP HO GAYA - Reclaim ho gaya - Sweep Entry se lo"
+    else:
+        status = "Sweep ka wait karo - Price SL tak aaye to dekhna"
+    return {
+        "SweepEntry": sweep_entry, "SweepSL": sweep_sl,
+        "SweepLow": sweep_low_est, "SweepLowActual": sweep_low_actual,
+        "SweepLevel": sweep_level,
+        "SweepT1": sweep_t1, "SweepT2": sweep_t2,
+        "SweepTrigger": sweep_trigger, "SweepStatus": status,
+        "SweepRisk": round(sweep_risk, 2),
+    }
+
 def main():
-    print(f"=== DAY TRADING SCAN - {TODAY_STR} ===")
+    print(f"=== DAY TRADING SCAN - {TODAY_STR} - V2 Sweep ===")
     uni, proxy_syms = build_universe()
     uni.to_csv("day_trading_universe.csv", index=False)
     out = []
@@ -215,17 +264,15 @@ def main():
             m_rsi14 = float(rsi(m["close"], 14).iloc[-1])
             vol_sma20 = float(vol.rolling(20).mean().iloc[-1])
             vol_last = float(vol.iloc[-1])
-            # --- GAP TRAP SHORT - Har stock pe check karo, Long pass ho ya na ho ---
-            # prev_close = kal ka close = c1 (kyunki d me aaj ki candle abhi incomplete hai, last complete kal ki hai 9:45 pe)
-            # Upstox day candle 9:45 pe aaj ki partial candle de sakta hai, isliye c1 ko kal mano
-            # Safe: prev_close ke liye d.iloc[-2] ka close use karo agar aaj ki candle aayi hai, warna c1
-            # Yahan simple: prev_close = float(d["close"].iloc[-2])
+            # 15-min ek baar lo - Gap Trap aur Sweep dono ke liye
+            m15 = get_candles(key, "15minute")
+            # --- GAP TRAP SHORT - SAME ---
             prev_close_for_gap = float(d["close"].iloc[-2])
-            s = gap_trap_short(sym, key, prev_close_for_gap)
+            s = gap_trap_short(sym, key, prev_close_for_gap, m15=m15)
             if s:
                 shorts.append(s)
                 print(f"SHORT PASS {sym} Gap {s['Gap%']}% Entry {s['Entry']} SL {s['SL']}")
-            # --- LONG - Aapka purana logic - SAME, kuch nahi badla ---
+            # --- LONG - Purana logic - SAME, kuch nahi badla ---
             f1 = c > h1 and c1 <= h1
             f2 = c1 < h2
             f3 = c2 < h3
@@ -247,8 +294,13 @@ def main():
             t1 = round(entry + 1.0 * (entry - sl), 2)
             t2 = round(entry + 2.0 * (entry - sl), 2)
             source = "ProxyOnly" if sym.upper() in proxy_syms else "F&OOnly"
-            out.append({"Symbol": sym, "Close": entry, "PrevHigh": round(h1, 2), "Entry": entry, "SL": sl, "T1": t1, "T2": t2, "Risk%": round(risk, 2), "EMA8": round(ema8, 2), "EMA20": round(ema20, 2), "RSI9": round(rsi9, 1), "MonthlyRSI14": round(m_rsi14, 1), "VolRatio": round(vol_last / vol_sma20, 2) if vol_sma20 else 0, "PB": pb, "Source": source})
-            print(f"PASS {sym} Close {c:.2f} PrevHigh {h1:.2f} RSI9 {rsi9:.1f} M-RSI {m_rsi14:.1f}")
+            # --- NEW: SWEEP CALC - Purane SL se hi banao ---
+            sw = sweep_calc(sym, sl, entry, m15=m15, key=key)
+            out.append({"Symbol": sym, "Close": entry, "PrevHigh": round(h1, 2), "Entry": entry, "SL": sl, "T1": t1, "T2": t2, "Risk%": round(risk, 2),
+                        "SweepEntry": sw["SweepEntry"], "SweepSL": sw["SweepSL"], "SweepLow": sw["SweepLow"], "SweepT1": sw["SweepT1"], "SweepT2": sw["SweepT2"],
+                        "SweepTrigger": sw["SweepTrigger"], "SweepStatus": sw["SweepStatus"], "SweepRisk": sw["SweepRisk"],
+                        "EMA8": round(ema8, 2), "EMA20": round(ema20, 2), "RSI9": round(rsi9, 1), "MonthlyRSI14": round(m_rsi14, 1), "VolRatio": round(vol_last / vol_sma20, 2) if vol_sma20 else 0, "PB": pb, "Source": source})
+            print(f"PASS {sym} Close {c:.2f} PrevHigh {h1:.2f} RSI9 {rsi9:.1f} M-RSI {m_rsi14:.1f} | Sweep Entry {sw['SweepEntry']} SL {sw['SweepSL']} Trigger {sw['SweepTrigger']}")
         except Exception as e:
             print(f"Skip {sym}: {e}")
             continue
@@ -262,13 +314,14 @@ def main():
     print(f"TOTAL DAY LONG PICKS: {len(df)} | TOTAL GAP TRAP SHORT: {len(df_short)}")
     with open("day_trading_telegram.txt", "w") as f:
         f.write(f"DAY TRADING - {TODAY_STR} - 9:45 AM Settled Scan - Paper Only\nUniverse: {len(uni)} (Proxy+F&O-Common)\n\n")
-        f.write(f"--- LONG - HILEGA-MILEGA ---\n")
+        f.write(f"--- LONG - HILEGA-MILEGA - V2 - 2 Entry ---\n")
         if len(df) == 0:
             f.write(f"NO LONG TRADE\n")
         else:
             f.write(f"{len(df)} LONG PICKS:\n")
             for _, r in df.iterrows():
-                f.write(f"{r['Symbol']} - Entry {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | RSI9 {r['RSI9']} | M-RSI {r['MonthlyRSI14']} | Vol {r['VolRatio']}x | {r['Source']}\n")
+                f.write(f"{r['Symbol']} - Breakout Entry {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | RSI9 {r['RSI9']} | M-RSI {r['MonthlyRSI14']} | Vol {r['VolRatio']}x | {r['Source']}\n")
+                f.write(f"  -> SWEEP ENTRY {r['SweepEntry']} | Sweep SL {r['SweepSL']} | Sweep Low {r['SweepLow']} | Sweep T1 {r['SweepT1']} | Sweep T2 {r['SweepT2']} | {r['SweepStatus']}\n")
         f.write(f"\n--- SHORT - GAP TRAP ---\n")
         if len(df_short) == 0:
             f.write(f"NO GAP TRAP SHORT TODAY\nKoi stock Gap Up karke VWAP ke neeche close nahi hua.\n")
@@ -276,7 +329,7 @@ def main():
             f.write(f"{len(df_short)} GAP TRAP SHORT PICKS - Exit 3:15 PM Same Day:\n")
             for _, r in df_short.iterrows():
                 f.write(f"{r['Symbol']} - SHORT Entry (Below) {r['Entry']} | SL {r['SL']} | T1 {r['T1']} | T2 {r['T2']} | Risk {r['Risk%']}% | Gap {r['Gap%']}% | VWAP {r['VWAP']}\n")
-        f.write("\nRule LONG: Buy ONLY if price crosses Entry. SL hard. Book 50% at T1.\nRule SHORT: Short ONLY below Entry. SL hard. Exit 3:15 PM same day. SL kabhi mat hatana.")
+        f.write("\nRule BREAKOUT: Buy ONLY if price crosses Breakout Entry. SL hard. Book 50% at T1.\nRule SWEEP: Buy ONLY if price dips to Sweep Low (SL ke neeche) then closes BACK ABOVE SL. Entry = Sweep Entry. SL = Sweep SL. Risk kam, Reward zyada. Reclaim ke bina mat lena.\nRule SHORT: Short ONLY below Entry. SL hard. Exit 3:15 PM same day. SL kabhi mat hatana.")
     print(df.to_string() if len(df) > 0 else "No long picks")
     print(df_short.to_string() if len(df_short) > 0 else "No short picks")
 
