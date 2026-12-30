@@ -1,19 +1,27 @@
 DAY TRADING - 2026-12-30 - 9:45 AM Settled Scan - Paper Only
 Universe: 335 (Proxy+F&O-Common)
 
---- LONG - HILEGA-MILEGA ---
+--- LONG - HILEGA-MILEGA - V2 - 2 Entry ---
 7 LONG PICKS:
-AGARWALEYE - Entry 592.7 | SL 568.48 | T1 616.92 | T2 641.14 | RSI9 64.9 | M-RSI 72.8 | Vol 1.59x | ProxyOnly
-MEDANTA - Entry 1606.4 | SL 1525.19 | T1 1687.61 | T2 1768.82 | RSI9 67.0 | M-RSI 68.2 | Vol 0.87x | ProxyOnly
-EIMCOELECO - Entry 2976.2 | SL 2781.48 | T1 3170.92 | T2 3365.64 | RSI9 68.4 | M-RSI 63.3 | Vol 2.77x | ProxyOnly
-ALIVUS - Entry 1555.0 | SL 1450.56 | T1 1659.44 | T2 1763.88 | RSI9 78.3 | M-RSI 81.6 | Vol 1.19x | ProxyOnly
-SHAILY - Entry 3924.8 | SL 3607.01 | T1 4242.59 | T2 4560.38 | RSI9 73.0 | M-RSI 77.1 | Vol 1.42x | ProxyOnly
-VADILALIND - Entry 8182.5 | SL 7479.13 | T1 8885.87 | T2 9589.24 | RSI9 74.5 | M-RSI 73.6 | Vol 2.91x | ProxyOnly
-SCPL - Entry 929.35 | SL 772.34 | T1 1086.36 | T2 1243.37 | RSI9 92.5 | M-RSI 82.4 | Vol 13.05x | ProxyOnly
+AGARWALEYE - Breakout Entry 592.7 | SL 568.48 | T1 616.92 | T2 641.14 | RSI9 64.9 | M-RSI 72.8 | Vol 1.59x | ProxyOnly
+  -> SWEEP ENTRY 574.16 | Sweep SL 559.99 | Sweep Low 562.8 | Sweep T1 602.5 | Sweep T2 630.84 | Sweep ka wait karo - Price SL tak aaye to dekhna
+MEDANTA - Breakout Entry 1606.4 | SL 1525.19 | T1 1687.61 | T2 1768.82 | RSI9 67.0 | M-RSI 68.2 | Vol 0.87x | ProxyOnly
+  -> SWEEP ENTRY 1540.44 | Sweep SL 1502.39 | Sweep Low 1509.94 | Sweep T1 1616.54 | Sweep T2 1692.64 | Sweep ka wait karo - Price SL tak aaye to dekhna
+EIMCOELECO - Breakout Entry 2976.2 | SL 2781.48 | T1 3170.92 | T2 3365.64 | RSI9 68.4 | M-RSI 63.3 | Vol 2.77x | ProxyOnly
+  -> SWEEP ENTRY 2809.29 | Sweep SL 2739.9 | Sweep Low 2753.67 | Sweep T1 2948.07 | Sweep T2 3086.85 | Sweep ka wait karo - Price SL tak aaye to dekhna
+ALIVUS - Breakout Entry 1555.0 | SL 1450.56 | T1 1659.44 | T2 1763.88 | RSI9 78.3 | M-RSI 81.6 | Vol 1.19x | ProxyOnly
+  -> SWEEP ENTRY 1465.07 | Sweep SL 1428.87 | Sweep Low 1436.05 | Sweep T1 1537.47 | Sweep T2 1609.87 | Sweep ka wait karo - Price SL tak aaye to dekhna
+SHAILY - Breakout Entry 3924.8 | SL 3607.01 | T1 4242.59 | T2 4560.38 | RSI9 73.0 | M-RSI 77.1 | Vol 1.42x | ProxyOnly
+  -> SWEEP ENTRY 3643.08 | Sweep SL 3553.09 | Sweep Low 3570.94 | Sweep T1 3823.06 | Sweep T2 4003.04 | Sweep ka wait karo - Price SL tak aaye to dekhna
+VADILALIND - Breakout Entry 8182.5 | SL 7479.13 | T1 8885.87 | T2 9589.24 | RSI9 74.5 | M-RSI 73.6 | Vol 2.91x | ProxyOnly
+  -> SWEEP ENTRY 7553.92 | Sweep SL 7367.32 | Sweep Low 7404.34 | Sweep T1 7927.12 | Sweep T2 8300.32 | Sweep ka wait karo - Price SL tak aaye to dekhna
+SCPL - Breakout Entry 929.35 | SL 772.34 | T1 1086.36 | T2 1243.37 | RSI9 92.5 | M-RSI 82.4 | Vol 13.05x | ProxyOnly
+  -> SWEEP ENTRY 780.06 | Sweep SL 760.8 | Sweep Low 764.62 | Sweep T1 818.58 | Sweep T2 857.1 | Sweep ka wait karo - Price SL tak aaye to dekhna
 
 --- SHORT - GAP TRAP ---
 NO GAP TRAP SHORT TODAY
 Koi stock Gap Up karke VWAP ke neeche close nahi hua.
 
-Rule LONG: Buy ONLY if price crosses Entry. SL hard. Book 50% at T1.
+Rule BREAKOUT: Buy ONLY if price crosses Breakout Entry. SL hard. Book 50% at T1.
+Rule SWEEP: Buy ONLY if price dips to Sweep Low (SL ke neeche) then closes BACK ABOVE SL. Entry = Sweep Entry. SL = Sweep SL. Risk kam, Reward zyada. Reclaim ke bina mat lena.
 Rule SHORT: Short ONLY below Entry. SL hard. Exit 3:15 PM same day. SL kabhi mat hatana.
