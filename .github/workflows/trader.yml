@@ -1,4 +1,4 @@
-name: FNO V9.1 - Trader - IST
+name: FNO V9.3 - Trader - IST
 on:
   schedule:
     - cron: '15 4 * * 1-5'
@@ -19,6 +19,4 @@ jobs:
           TELEGRAM_FNO_BOT_TOKEN: ${{ secrets.TELEGRAM_FNO_BOT_TOKEN }}
           TELEGRAM_FNO_CHAT_ID: ${{ secrets.TELEGRAM_FNO_CHAT_ID }}
           TELEGRAM_FRIEND_IDS: ${{ secrets.TELEGRAM_FRIEND_IDS }}
-          UPSTOX_ANALYTICAL_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
           UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
-          UPSTOX_TOKEN_EXPIRY: ${{ secrets.UPSTOX_TOKEN_EXPIRY }}
