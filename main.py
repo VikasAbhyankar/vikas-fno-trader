@@ -1,6 +1,7 @@
 # ============================================================
-# FNO V9.3 COMPLETE - REGIME + CHARTINK + BALA AVWP + B-TIER + SELL GUARD
-# V9.2 Base + V9.3 FIX: Sirf UPSTOX_ACCESS_TOKEN use karo - Koi Expiry nahi, Koi Doosra Naam nahi
+# FNO V9.4 COMPLETE - REGIME + CHARTINK + BALA AVWP + B-TIER + SELL GUARD
+# V9.3 Base + V9.4 FIX: Analytical Token pe Quotes API band hai - Live Price Candle se lo
+# SIRF UPSTOX_ACCESS_TOKEN - Koi Expiry nahi
 # PAPER ONLY - No live order
 # ============================================================
 import os, json, requests, traceback, csv, gzip, warnings, logging, urllib.parse, io
@@ -20,7 +21,6 @@ MAX_TRADES = 2
 
 BOT_TOKEN = os.getenv("TELEGRAM_FNO_BOT_TOKEN", "") or os.getenv("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID_ENV = os.getenv("TELEGRAM_FNO_CHAT_ID", "") or os.getenv("TELEGRAM_CHAT_ID", "")
-# V9.3: SIRF UPSTOX_ACCESS_TOKEN - Baaki koi naam nahi
 UPSTOX_TOKEN = os.getenv("UPSTOX_ACCESS_TOKEN", "")
 UPSTOX_ENABLED = bool(UPSTOX_TOKEN and len(UPSTOX_TOKEN.strip()) > 10)
 UPSTOX_BASE = "https://api.upstox.com/v2"
@@ -198,24 +198,6 @@ def to_upstox_key(yahoo_sym):
             return key
     return f"NSE_EQ|{base}"
 
-def upstox_live_price(ikey):
-    global UPSTOX_SUCCESS_COUNT
-    if not UPSTOX_ENABLED:
-        return None
-    try:
-        r = requests.get(f"{UPSTOX_BASE}/market-quote/quotes", headers=upstox_headers(), params={"instrument_key": ikey}, timeout=10)
-        if r.status_code == 200:
-            UPSTOX_SUCCESS_COUNT += 1
-            q = r.json().get("data", {}).get(ikey, {})
-            lp = q.get("last_price") or q.get("ltp")
-            if lp:
-                return float(lp)
-        else:
-            print(f"Upstox quotes fail {ikey} Status {r.status_code} Body {r.text[:200]}")
-    except Exception as e:
-        print(f"Upstox quotes err {ikey} {e}")
-    return None
-
 def upstox_candles_to_df(candles):
     if not candles:
         return None
@@ -295,16 +277,63 @@ def get_upstox_candles(symbol, interval="day", days_back=365):
         print(f"Upstox candle err {symbol} {e}")
         return None
 
+# V9.4 FIX: Analytical Token pe Quotes band hai - Live Price Candle se lo
+def upstox_live_price(ikey):
+    global UPSTOX_SUCCESS_COUNT
+    if not UPSTOX_ENABLED:
+        return None
+    # 1. Try LTP API
+    try:
+        r = requests.get(f"{UPSTOX_BASE}/market-quote/ltp", headers=upstox_headers(), params={"instrument_key": ikey}, timeout=10)
+        if r.status_code == 200:
+            UPSTOX_SUCCESS_COUNT += 1
+            q = r.json().get("data", {}).get(ikey, {})
+            lp = q.get("last_price") or q.get("ltp")
+            if lp:
+                return float(lp)
+    except Exception:
+        pass
+    # 2. Try Quotes API
+    try:
+        r = requests.get(f"{UPSTOX_BASE}/market-quote/quotes", headers=upstox_headers(), params={"instrument_key": ikey}, timeout=10)
+        if r.status_code == 200:
+            UPSTOX_SUCCESS_COUNT += 1
+            q = r.json().get("data", {}).get(ikey, {})
+            lp = q.get("last_price") or q.get("ltp")
+            if lp:
+                return float(lp)
+    except Exception:
+        pass
+    # 3. Analytical Token ka asli tareeka - Index ke liye Day Candle ka Last Close
+    try:
+        sym_for_candle = None
+        if "Nifty 50" in ikey:
+            sym_for_candle = "^NSEI"
+        elif "Nifty Bank" in ikey:
+            sym_for_candle = "^NSEBANK"
+        elif "India VIX" in ikey:
+            sym_for_candle = "^INDIAVIX"
+        else:
+            return None
+        df_c = get_upstox_candles(sym_for_candle, "day", 5)
+        if df_c is not None and len(df_c) > 0:
+            UPSTOX_SUCCESS_COUNT += 1
+            return float(df_c['Close'].iloc[-1])
+    except Exception:
+        pass
+    return None
+
 def upstox_token_health():
     if not UPSTOX_ENABLED:
         return "OFF - No UPSTOX_ACCESS_TOKEN in Secrets", 0
     try:
+        test_df = get_upstox_candles("RELIANCE.NS", "day", 10)
+        if test_df is not None and len(test_df) > 0:
+            last_close = float(test_df['Close'].iloc[-1])
+            return f"OK - Candle Working - Last RELIANCE {last_close:.1f} - UPSTOX_ACCESS_TOKEN Working", 999
         test_price = upstox_live_price("NSE_INDEX|Nifty 50")
         if test_price and test_price > 0:
             return f"OK - Live Price {test_price:.1f} - UPSTOX_ACCESS_TOKEN Working", 999
-        test_df = get_upstox_candles("RELIANCE.NS", "day", 10)
-        if test_df is not None and len(test_df) > 0:
-            return "OK - Candle Working - UPSTOX_ACCESS_TOKEN Working", 999
         return "FAIL - Upstox API No Response - Check UPSTOX_ACCESS_TOKEN", 0
     except Exception as e:
         return f"FAIL - {e}", 0
@@ -840,9 +869,9 @@ def scan_stocks(regime, run_type, b_tier=False):
             params["sector_sell_max"] += 5
         params["max_sl"] = 1.5
         params["smart_sl_pct"] = 0.015
-        print(f"V9.3 B-TIER Scan {regime} {run_type}: SectorBuyMin {params['sector_buy_min']} MaxSL {params['max_sl']}% Qty 50 pct")
+        print(f"V9.4 B-TIER Scan {regime} {run_type}: SectorBuyMin {params['sector_buy_min']} MaxSL {params['max_sl']}% Qty 50 pct")
     else:
-        print(f"V9.3 A-TIER Scan {regime} {run_type}: SectorBuyMin {params['sector_buy_min']} MaxSL {params['max_sl']}%")
+        print(f"V9.4 A-TIER Scan {regime} {run_type}: SectorBuyMin {params['sector_buy_min']} MaxSL {params['max_sl']}%")
     for sym in ALL_SCAN_STOCKS:
         try:
             df = get_data(sym, period="3mo", interval="1d")
@@ -910,7 +939,7 @@ def scan_stocks(regime, run_type, b_tier=False):
                 pass
             is_pb = is_pb_buy or is_pb_sell
             if sector_rsi > 75 and not is_pb_buy and regime == "STRONG BULL" and not b_tier:
-                print(f"V9.3 SECTOR OVERBOUGHT SKIP {sym} - Sector RSI {sector_rsi:.1f} above 75, No PB")
+                print(f"V9.4 SECTOR OVERBOUGHT SKIP {sym} - Sector RSI {sector_rsi:.1f} above 75, No PB")
                 continue
             score = 0
             direction = None
@@ -1013,23 +1042,23 @@ def scan_stocks(regime, run_type, b_tier=False):
                 atr1_g = safe_float(atr_calc(df, n=1).iloc[-1], 0)
                 hl2_g = (float(high.iloc[-1]) + float(low.iloc[-1])) / 2
                 if last > (hl2_g - 2 * atr1_g):
-                    print(f"V9.3 SELL SKIP {sym} - Supertrend UP hai, SELL nahi banega")
+                    print(f"V9.4 SELL SKIP {sym} - Supertrend UP hai, SELL nahi banega")
                     continue
                 if bala_avwp and avwp_val > 0 and last > avwp_val:
-                    print(f"V9.3 SELL SKIP {sym} - Price {last:.0f} AVWP {avwp_val:.0f} se upar hai, SELL nahi")
+                    print(f"V9.4 SELL SKIP {sym} - Price {last:.0f} AVWP {avwp_val:.0f} se upar hai, SELL nahi")
                     continue
                 if regime == "TRANSITION" and b_tier:
-                    print(f"V9.3 SELL SKIP {sym} - TRANSITION + B-TIER me SELL band")
+                    print(f"V9.4 SELL SKIP {sym} - TRANSITION + B-TIER me SELL band")
                     continue
             if direction == "BUY":
                 if sector_rsi > 0 and sector_rsi < params["sector_buy_min"]:
-                    print(f"V9.3 SECTOR SKIP BUY {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} below {params['sector_buy_min']} for {regime}")
+                    print(f"V9.4 SECTOR SKIP BUY {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} below {params['sector_buy_min']} for {regime}")
                     continue
                 if not params["allow_buy"]:
                     continue
             if direction == "SELL":
                 if sector_rsi > 0 and sector_rsi > params["sector_sell_max"]:
-                    print(f"V9.3 SECTOR SKIP SELL {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} above {params['sector_sell_max']} for {regime}")
+                    print(f"V9.4 SECTOR SKIP SELL {sym} - Sector {sec_sym} RSI {sector_rsi:.1f} above {params['sector_sell_max']} for {regime}")
                     continue
                 if not params["allow_sell"]:
                     continue
@@ -1043,14 +1072,14 @@ def scan_stocks(regime, run_type, b_tier=False):
                 score += 15
                 score = min(98, score)
                 strategy = strategy + " + PB-EMA20 Pullback"
-                print(f"V9.3 PB BONUS {sym} {direction} SectorRSI {sector_rsi:.1f} Score {score}")
+                print(f"V9.4 PB BONUS {sym} {direction} SectorRSI {sector_rsi:.1f} Score {score}")
             if direction:
                 score += 5
                 score = min(99, score)
                 strategy = strategy + " + Chartink"
                 sl, tgt, sl_pct, plan = smart_sl(entry, sup, res, atr, direction, run_type, avwp_val, swing_low_val, max_sl_pct_override=params["smart_sl_pct"])
                 if sl_pct > params["max_sl"] or sl_pct < 0.3:
-                    print(f"V9.3 SL SKIP {sym} SL {sl_pct:.2f} pct above Max {params['max_sl']} pct for {regime}")
+                    print(f"V9.4 SL SKIP {sym} SL {sl_pct:.2f} pct above Max {params['max_sl']} pct for {regime}")
                     continue
                 qty = int(RISK_PER_TRADE // abs(entry - sl)) if abs(entry - sl) > 0 else 0
                 if qty <= 0:
@@ -1087,7 +1116,7 @@ def main():
             run_type = "EOD"
         else:
             run_type = "MORNING"
-    print(f"Manual run - Treated as {run_type} at {now.strftime('%H:%M IST')} - Time guard disabled - V9.3")
+    print(f"Manual run - Treated as {run_type} at {now.strftime('%H:%M IST')} - Time guard disabled - V9.4")
     if run_type == "MORNING":
         run_label = "MORNING ENTRY - 09:45 IST"
     elif run_type == "BTST":
@@ -1112,22 +1141,22 @@ def main():
         print(f"Paper check skip {e}")
     paper_txt = format_paper_updates(paper_updates)
     is_thursday = now.weekday() == 3
-    print(f"V9.3 Run {run_type} {now} IST")
+    print(f"V9.4 Run {run_type} {now} IST")
     regime, adx_v, vix_v, nifty_last, regime_info, is_choppy, data_src = detect_regime_and_choppy()
     print(regime_info)
     print(f"Upstox Stats after Regime: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
     if is_choppy and run_type in ["MORNING", "BTST"]:
-        msg = (f"🚫 <b>FNO V9.3 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>CHOPPY - NO TRADE</b>\n{regime_info}\nReason: 3 plus 5 Choppy Tests True\nAction: <b>PROTECT CAPITAL - No Trade</b>\nNext Check: {'3:00 PM IST BTST' if run_type == 'MORNING' else 'Tomorrow 9:45 AM IST'}\n{paper_txt}{token_msg}")
+        msg = (f"🚫 <b>FNO V9.4 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>CHOPPY - NO TRADE</b>\n{regime_info}\nReason: 3 plus 5 Choppy Tests True\nAction: <b>PROTECT CAPITAL - No Trade</b>\nNext Check: {'3:00 PM IST BTST' if run_type == 'MORNING' else 'Tomorrow 9:45 AM IST'}\n{paper_txt}{token_msg}")
         send_tg(msg)
         print("Choppy - No Trade")
         return
     if run_type == "EOD":
-        msg = (f"📊 <b>FNO V9.3 - EOD REPORT - 16:30 IST</b>\n📅 {now.strftime('%d-%m-%Y')}\nRegime Today: <b>{regime}</b>\n{regime_info}\nTomorrow Plan: {'Sideways - Buy at Support / Sell at Resistance, 50 pct size' if regime == 'SIDEWAYS' else ('Bear - Sell Weak Sectors Only, No Long BTST' if regime == 'STRONG BEAR' else regime)}\nThursday Note: {'Tomorrow is Friday - No BTST Today' if is_thursday else 'BTST allowed tomorrow if not Choppy'}\nV9.3: Bull SL 0.9/1.2 pct | Sideways SL 0.6/0.8 pct | Bear SL 0.9/1.2 pct | Chartink: Supertrend + SMA50 + Monthly RSI 60\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
+        msg = (f"📊 <b>FNO V9.4 - EOD REPORT - 16:30 IST</b>\n📅 {now.strftime('%d-%m-%Y')}\nRegime Today: <b>{regime}</b>\n{regime_info}\nTomorrow Plan: {'Sideways - Buy at Support / Sell at Resistance, 50 pct size' if regime == 'SIDEWAYS' else ('Bear - Sell Weak Sectors Only, No Long BTST' if regime == 'STRONG BEAR' else regime)}\nThursday Note: {'Tomorrow is Friday - No BTST Today' if is_thursday else 'BTST allowed tomorrow if not Choppy'}\nV9.4: Bull SL 0.9/1.2 pct | Sideways SL 0.6/0.8 pct | Bear SL 0.9/1.2 pct | Chartink: Supertrend + SMA50 + Monthly RSI 60\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
         send_tg(msg)
         print("EOD Sent")
         return
     if run_type == "BTST" and is_thursday:
-        msg = (f"🚫 <b>FNO V9.3 - NO BTST - Thursday - 15:00 IST</b>\nRegime: {regime}\n{regime_info}\nReason: Thursday BTST = Friday Gap Risk High\nAction: Book all BTST, No new BTST\nNext: Tomorrow 9:45 AM IST\n{paper_txt}")
+        msg = (f"🚫 <b>FNO V9.4 - NO BTST - Thursday - 15:00 IST</b>\nRegime: {regime}\n{regime_info}\nReason: Thursday BTST = Friday Gap Risk High\nAction: Book all BTST, No new BTST\nNext: Tomorrow 9:45 AM IST\n{paper_txt}")
         send_tg(msg)
         print("Thursday No BTST")
         return
@@ -1135,12 +1164,12 @@ def main():
     print(f"Upstox Stats after A-TIER Scan: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
     tier_note = "A-TIER"
     if not picks:
-        print("V9.3 A-TIER 0 picks - Trying B-TIER Fallback")
+        print("V9.4 A-TIER 0 picks - Trying B-TIER Fallback")
         picks = scan_stocks(regime, run_type, b_tier=True)
         tier_note = "B-TIER Relaxed - 50 pct Size"
         print(f"Upstox Stats after B-TIER Scan: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
     if not picks:
-        msg = (f"📊 <b>FNO V9.3 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nReason: No stock passed - A-TIER and B-TIER both empty - Chartink FAIL / SELL Guard / SL too high / Sector Disagree / BTST below AVWP\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
+        msg = (f"📊 <b>FNO V9.4 - NO TRADE - {run_label}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nReason: No stock passed - A-TIER and B-TIER both empty - Chartink FAIL / SELL Guard / SL too high / Sector Disagree / BTST below AVWP\n{paper_txt}{token_msg}\nCapital: Rs 5L Paper")
         send_tg(msg)
         print("No picks - A and B tier empty")
         return
@@ -1186,9 +1215,9 @@ def main():
         lines.append(f"\n{i}. {emoji} <b>{p['dir']} {p['sym']}</b> at Rs {p['entry']} [{p['src']}]{bala_tag}{pb_tag}{tier_tag}\nStrategy: {p['strat']} | Score: {p['score']}/100 | RSI {p['rsi']}{sector_line}{chartink_line}{bala_line}\nEntry: {p.get('entry_low', p['entry'])}-{p.get('entry_high', p['entry'])} (Early) | Support Rs {p['sup']} | Resistance Rs {p['res']} | Range {p['rng']} pct\nSmart SL Rs {p['sl']} ({p['sl_pct']} pct - Adaptive, Buffered, Anti-Hunt, Non-Round)\nT1 Rs {t1_val} (1.5R) | Target Rs {p['tgt']} (2.5R)\nQty: {p['qty']} (Risk Rs {abs(p['entry'] - p['sl']) * p['qty']:.0f})\nTrailing: Book 50 pct at T1, Move SL to Breakeven{extra}{paper_line}")
     action_note = "BUY TODAY - Sell Tomorrow 9:45 AM IST" if run_type == "BTST" else "Entry Now - 9:45 AM IST - Do NOT Chase if Gap above 1.5 pct - Entry AVWP ke paas hi lo"
     paper_header = "\n<b>PAPER TRADE ONLY - BTST</b> - No real order placed\n" if run_type == "BTST" else ""
-    msg = (f"📊 <b>FNO V9.3 - {run_label} - {tier_note}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1 pct per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ Smart SL: Adaptive - Bull 0.9/1.2 pct / Sideways 0.6/0.8 pct / Bear 0.9/1.2 pct / B-TIER up to 1.5 pct. SL is hidden below Support + Buffer. Exit only on 2x 15-min closes below SL (ignore wick).\n{token_msg}")
+    msg = (f"📊 <b>FNO V9.4 - {run_label} - {tier_note}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1 pct per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ Smart SL: Adaptive - Bull 0.9/1.2 pct / Sideways 0.6/0.8 pct / Bear 0.9/1.2 pct / B-TIER up to 1.5 pct. SL is hidden below Support + Buffer. Exit only on 2x 15-min closes below SL (ignore wick).\n{token_msg}")
     send_tg(msg)
-    print(f"V9.3 Complete - {len(picks)} picks sent - {tier_note} | Upstox Final: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
+    print(f"V9.4 Complete - {len(picks)} picks sent - {tier_note} | Upstox Final: Success={UPSTOX_SUCCESS_COUNT} Fail={UPSTOX_FAIL_COUNT}")
 
 if __name__ == "__main__":
     try:
@@ -1196,6 +1225,6 @@ if __name__ == "__main__":
     except Exception as e:
         print(traceback.format_exc())
         try:
-            send_tg(f"⚠️ V9.3 Error: {e}")
+            send_tg(f"⚠️ V9.4 Error: {e}")
         except Exception:
             pass
