@@ -1,22 +1,14 @@
-DAY TRADING - 2026-12-31 - 9:45 AM Settled Scan - Paper Only
+DAY TRADING - 2027-01-01 - 9:45 AM Settled Scan - Paper Only
 Universe: 335 (Proxy+F&O-Common)
 
 --- LONG - HILEGA-MILEGA - V3 - 3 Entry ---
-7 LONG PICKS:
-HDFCLIQUID [BREAKOUT] - Breakout Entry 1094.71 | SL 1083.3 | T1 1106.12 | T2 1117.53 | RSI9 99.7 | M-RSI 100.0 | Vol 1.09x | ProxyOnly
-  -> SWEEP ENTRY 1094.13 | Sweep SL 1067.11 | Sweep Low 1072.47 | Sweep T1 1148.17 | Sweep T2 1202.21 | Sweep ka wait karo - Price SL tak aaye to dekhna
-GRASIM [BREAKOUT] - Breakout Entry 3176.0 | SL 3059.03 | T1 3292.97 | T2 3409.94 | RSI9 60.3 | M-RSI 60.0 | Vol 2.36x | F&OOnly
-  -> SWEEP ENTRY 3089.62 | Sweep SL 3013.3 | Sweep Low 3028.44 | Sweep T1 3242.26 | Sweep T2 3394.9 | Sweep ka wait karo - Price SL tak aaye to dekhna
-ANTHEM [BREAKOUT] - Breakout Entry 1075.1 | SL 1032.07 | T1 1118.13 | T2 1161.16 | RSI9 64.5 | M-RSI 80.8 | Vol 1.69x | ProxyOnly
-  -> SWEEP ENTRY 1042.39 | Sweep SL 1016.64 | Sweep Low 1021.75 | Sweep T1 1093.89 | Sweep T2 1145.39 | Sweep ka wait karo - Price SL tak aaye to dekhna
-NHPC [BREAKOUT] - Breakout Entry 78.53 | SL 75.37 | T1 81.69 | T2 84.85 | RSI9 61.3 | M-RSI 66.5 | Vol 1.4x | F&OOnly
-  -> SWEEP ENTRY 76.12 | Sweep SL 74.25 | Sweep Low 74.62 | Sweep T1 79.86 | Sweep T2 83.6 | Sweep ka wait karo - Price SL tak aaye to dekhna
-CPPLUS [BREAKOUT] - Breakout Entry 4720.5 | SL 4317.6 | T1 5123.4 | T2 5526.3 | RSI9 69.9 | M-RSI 91.3 | Vol 6.21x | ProxyOnly
-  -> SWEEP ENTRY 4360.78 | Sweep SL 4253.05 | Sweep Low 4274.42 | Sweep T1 4576.24 | Sweep T2 4791.7 | Sweep ka wait karo - Price SL tak aaye to dekhna
-GABRIEL [BREAKOUT] - Breakout Entry 1531.4 | SL 1397.97 | T1 1664.83 | T2 1798.26 | RSI9 62.0 | M-RSI 71.2 | Vol 2.3x | ProxyOnly
-  -> SWEEP ENTRY 1411.95 | Sweep SL 1377.07 | Sweep Low 1383.99 | Sweep T1 1481.71 | Sweep T2 1551.47 | Sweep ka wait karo - Price SL tak aaye to dekhna
-AEGISLOG [BREAKOUT] - Breakout Entry 1618.6 | SL 1445.47 | T1 1791.73 | T2 1964.86 | RSI9 79.1 | M-RSI 73.2 | Vol 1.89x | ProxyOnly
-  -> SWEEP ENTRY 1459.92 | Sweep SL 1423.86 | Sweep Low 1431.02 | Sweep T1 1532.04 | Sweep T2 1604.16 | Sweep ka wait karo - Price SL tak aaye to dekhna
+3 LONG PICKS:
+ALICON [BREAKOUT] - Breakout Entry 1095.7 | SL 1008.68 | T1 1182.72 | T2 1269.74 | RSI9 70.4 | M-RSI 65.9 | Vol 2.33x | ProxyOnly
+  -> SWEEP ENTRY 1018.77 | Sweep SL 993.6 | Sweep Low 998.59 | Sweep T1 1069.11 | Sweep T2 1119.45 | Sweep ka wait karo - Price SL tak aaye to dekhna
+AJAXENGG [BREAKOUT] - Breakout Entry 756.2 | SL 677.41 | T1 834.99 | T2 913.78 | RSI9 74.2 | M-RSI 63.9 | Vol 1.03x | ProxyOnly
+  -> SWEEP ENTRY 684.18 | Sweep SL 667.29 | Sweep Low 670.64 | Sweep T1 717.96 | Sweep T2 751.74 | Sweep ka wait karo - Price SL tak aaye to dekhna
+LUMAXTECH [BREAKOUT] - Breakout Entry 2879.9 | SL 2528.37 | T1 3231.43 | T2 3582.96 | RSI9 84.4 | M-RSI 80.2 | Vol 1.44x | ProxyOnly
+  -> SWEEP ENTRY 2553.65 | Sweep SL 2490.57 | Sweep Low 2503.09 | Sweep T1 2679.81 | Sweep T2 2805.97 | Sweep ka wait karo - Price SL tak aaye to dekhna
 
 --- SHORT - GAP TRAP ---
 NO GAP TRAP SHORT TODAY
