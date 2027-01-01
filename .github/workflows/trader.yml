@@ -1,30 +1,25 @@
-name: FNO V8.8 - Trader - IST
+name: FNO V9.0 - Trader - IST
 on:
   schedule:
-    - cron: '15 4 * * 1-5'   # 9:45 AM IST - MORNING
-    - cron: '45 9 * * 1-5'   # 3:15 PM IST - BTST
-    - cron: '00 11 * * 1-5'  # 4:30 PM IST - EOD
+    - cron: '15 4 * * 1-5'  # 9:45 AM IST - MORNING
+    - cron: '30 9 * * 1-5'  # 3:00 PM IST - BTST
+    - cron: '0 11 * * 1-5'  # 4:30 PM IST - EOD
   workflow_dispatch:
-permissions:
-  contents: read
 jobs:
   trade:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
-      - name: Install deps
-        run: pip install --quiet yfinance pandas numpy requests pytz
-      - name: Run V8.8 - 3 Times Only
-        run: python main.py
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python main.py
         env:
           TELEGRAM_FNO_BOT_TOKEN: ${{ secrets.TELEGRAM_FNO_BOT_TOKEN }}
           TELEGRAM_FNO_CHAT_ID: ${{ secrets.TELEGRAM_FNO_CHAT_ID }}
-          UPSTOX_ANALYTICAL_TOKEN: ${{ secrets.UPSTOX_ANALYTICAL_TOKEN }}
+          TELEGRAM_FRIEND_IDS: ${{ secrets.TELEGRAM_FRIEND_IDS }}
+          # V9.1 FIX: Dono naam bhejo - Jo Secrets me hai wahi Code tak pahuchega
+          UPSTOX_ANALYTICAL_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
           UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
-          UPSTOX_TOKEN_EXPIRY: 2027-11-14
+          UPSTOX_TOKEN_EXPIRY: ${{ secrets.UPSTOX_TOKEN_EXPIRY }}
