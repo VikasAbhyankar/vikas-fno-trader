@@ -1,9 +1,9 @@
-name: FNO V9.0 - Trader - IST
+name: FNO V9.1 - Trader - IST
 on:
   schedule:
-    - cron: '15 4 * * 1-5'  # 9:45 AM IST - MORNING
-    - cron: '30 9 * * 1-5'  # 3:00 PM IST - BTST
-    - cron: '0 11 * * 1-5'  # 4:30 PM IST - EOD
+    - cron: '15 4 * * 1-5'
+    - cron: '30 9 * * 1-5'
+    - cron: '0 11 * * 1-5'
   workflow_dispatch:
 jobs:
   trade:
@@ -19,7 +19,6 @@ jobs:
           TELEGRAM_FNO_BOT_TOKEN: ${{ secrets.TELEGRAM_FNO_BOT_TOKEN }}
           TELEGRAM_FNO_CHAT_ID: ${{ secrets.TELEGRAM_FNO_CHAT_ID }}
           TELEGRAM_FRIEND_IDS: ${{ secrets.TELEGRAM_FRIEND_IDS }}
-          # V9.1 FIX: Dono naam bhejo - Jo Secrets me hai wahi Code tak pahuchega
           UPSTOX_ANALYTICAL_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
           UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
           UPSTOX_TOKEN_EXPIRY: ${{ secrets.UPSTOX_TOKEN_EXPIRY }}
