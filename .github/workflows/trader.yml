@@ -1,22 +1,43 @@
-name: FNO V9.5 - Trader - IST
+name: FNO V9.7 - Trader - IST
 on:
   schedule:
-    - cron: '15 4 * * 1-5'
-    - cron: '30 9 * * 1-5'
-    - cron: '0 11 * * 1-5'
+        - cron: '15 4 * * 1-5'
+        - cron: '30 9 * * 1-5'
+        - cron: '0 11 * * 1-5'
   workflow_dispatch:
+    inputs:
+      run_mode:
+        description: 'Kaunsa Scan chalana hai?'
+        required: true
+        default: 'daily'
+        type: choice
+        options:
+                    - daily
+                    - weekly
+                    - universe
+      run_type:
+        description: 'Daily me kaunsa Time?'
+        required: false
+        default: 'MORNING'
+        type: choice
+        options:
+                    - MORNING
+                    - BTST
+                    - EOD
 jobs:
   trade:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+            - uses: actions/checkout@v4
+            - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install -r requirements.txt
-      - run: python main.py
+            - run: pip install -r requirements.txt
+            - run: python main.py
         env:
           TELEGRAM_FNO_BOT_TOKEN: ${{ secrets.TELEGRAM_FNO_BOT_TOKEN }}
           TELEGRAM_FNO_CHAT_ID: ${{ secrets.TELEGRAM_FNO_CHAT_ID }}
           TELEGRAM_FRIEND_IDS: ${{ secrets.TELEGRAM_FRIEND_IDS }}
           UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+          RUN_MODE: ${{ github.event.inputs.run_mode }}
+          RUN_TYPE_OVERRIDE: ${{ github.event.inputs.run_type }}
