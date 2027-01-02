@@ -415,242 +415,32 @@ def format_paper_updates(u):
     if not u:
         return ""
     return "\n--- PAPER TRADE UPDATES (VIRTUAL) ---\n" + "\n".join(u) + "\n-----------------------------------\n"
+
 FNO_STOCKS = [
-"RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "SBIN.NS", "LT.NS", "ITC.NS",
-"TITAN.NS", "AXISBANK.NS", "KOTAKBANK.NS", "HINDUNILVR.NS", "ASIANPAINT.NS", "MARUTI.NS",
-"BAJFINANCE.NS", "BAJAJFINSV.NS", "TATAMOTORS.NS", "TATASTEEL.NS", "JSWSTEEL.NS", "HINDALCO.NS",
-"NTPC.NS", "POWERGRID.NS", "ONGC.NS", "COALINDIA.NS", "BPCL.NS", "ADANIENT.NS", "ADANIPORTS.NS",
-"GRASIM.NS", "ULTRACEMCO.NS", "SHRIRAMFIN.NS", "M&M.NS", "EICHERMOT.NS", "HEROMOTOCO.NS",
-"BAJAJ-AUTO.NS", "DRREDDY.NS", "SUNPHARMA.NS", "CIPLA.NS", "DIVISLAB.NS", "APOLLOHOSP.NS",
-"WIPRO.NS", "TECHM.NS", "HCLTECH.NS", "LTIM.NS", "TATACONSUM.NS", "NESTLEIND.NS", "BRITANNIA.NS",
-"VEDL.NS", "SAIL.NS", "NHPC.NS", "TATAPOWER.NS", "SIEMENS.NS", "HAVELLS.NS", "BEL.NS", "HAL.NS",
-"IRCTC.NS", "ETERNAL.NS", "PAYTM.NS", "NYKAA.NS", "DMART.NS", "TRENT.NS", "PIDILITIND.NS",
-"AMBUJACEM.NS", "ACC.NS", "BHARTIARTL.NS", "JIOFIN.NS", "HDFCLIFE.NS", "SBILIFE.NS", "ICICIPRULI.NS",
-"LICI.NS", "RECLTD.NS", "PFC.NS", "CANBK.NS", "PNB.NS", "BANKBARODA.NS", "INDUSINDBK.NS",
-"FEDERALBNK.NS", "IDFCFIRSTB.NS", "MUTHOOTFIN.NS", "CHOLAFIN.NS", "TATACHEM.NS", "UPL.NS",
-"SRF.NS", "PIIND.NS", "ALKEM.NS", "TORNTPHARM.NS", "AUROPHARMA.NS", "LUPIN.NS", "BIOCON.NS",
-"COLPAL.NS", "DABUR.NS", "MARICO.NS", "GODREJCP.NS", "UBL.NS", "INDIGO.NS", "UNITEDSPIRITS.NS",
-"TATACOMM.NS", "BOSCHLTD.NS", "ABB.NS", "CUMMINSIND.NS", "LTTS.NS", "PERSISTENT.NS", "COFORGE.NS",
-"MPHASIS.NS", "HINDPETRO.NS", "GAIL.NS", "PETRONET.NS", "IGL.NS", "MGL.NS", "CONCOR.NS", "NMDC.NS",
-"HINDCOPPER.NS", "JINDALSTEL.NS", "ASHOKLEY.NS", "TVSMOTOR.NS", "BALKRISIND.NS", "MRF.NS",
-"APOLLOTYRE.NS", "EXIDEIND.NS", "AMARA.NS", "VOLTAS.NS", "BLUESTARCO.NS", "CROMPTON.NS",
-"DIXON.NS", "KAYNES.NS", "CGPOWER.NS", "SUZLON.NS", "BHEL.NS", "IRFC.NS", "RVNL.NS", "MAZDOCK.NS",
-"COCHINSHIP.NS", "HUDCO.NS", "IREDA.NS", "NBCC.NS", "PNBHOUSING.NS", "MANAPPURAM.NS",
-"POONAWALLA.NS", "ABCAPITAL.NS", "AUBANK.NS", "YESBANK.NS", "UNIONBANK.NS", "INDIANB.NS",
-"BANKINDIA.NS", "MAHABANK.NS", "CENTRALBK.NS", "IOB.NS", "UCOBANK.NS", "PSB.NS",
-"J&KBANK.NS", "KARURVYSYA.NS", "CUB.NS", "RBLBANK.NS", "BANDHANBNK.NS",
+    "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "SBIN.NS", "LT.NS", "ITC.NS",
+    "TITAN.NS", "AXISBANK.NS", "KOTAKBANK.NS", "HINDUNILVR.NS", "ASIANPAINT.NS", "MARUTI.NS",
+    "BAJFINANCE.NS", "BAJAJFINSV.NS", "TATAMOTORS.NS", "TATASTEEL.NS", "JSWSTEEL.NS", "HINDALCO.NS",
+    "NTPC.NS", "POWERGRID.NS", "ONGC.NS", "COALINDIA.NS", "BPCL.NS", "ADANIENT.NS", "ADANIPORTS.NS",
+    "GRASIM.NS", "ULTRACEMCO.NS", "SHRIRAMFIN.NS", "M&M.NS", "EICHERMOT.NS", "HEROMOTOCO.NS",
+    "BAJAJ-AUTO.NS", "DRREDDY.NS", "SUNPHARMA.NS", "CIPLA.NS", "DIVISLAB.NS", "APOLLOHOSP.NS",
+    "WIPRO.NS", "TECHM.NS", "HCLTECH.NS", "LTIM.NS", "TATACONSUM.NS", "NESTLEIND.NS", "BRITANNIA.NS",
+    "VEDL.NS", "SAIL.NS", "NHPC.NS", "TATAPOWER.NS", "SIEMENS.NS", "HAVELLS.NS", "BEL.NS", "HAL.NS",
+    "IRCTC.NS", "ETERNAL.NS", "PAYTM.NS", "NYKAA.NS", "DMART.NS", "TRENT.NS", "PIDILITIND.NS",
+    "AMBUJACEM.NS", "ACC.NS", "BHARTIARTL.NS", "JIOFIN.NS", "HDFCLIFE.NS", "SBILIFE.NS", "ICICIPRULI.NS",
+    "LICI.NS", "RECLTD.NS", "PFC.NS", "CANBK.NS", "PNB.NS", "BANKBARODA.NS", "INDUSINDBK.NS",
+    "FEDERALBNK.NS", "IDFCFIRSTB.NS", "MUTHOOTFIN.NS", "CHOLAFIN.NS", "TATACHEM.NS", "UPL.NS",
+    "SRF.NS", "PIIND.NS", "ALKEM.NS", "TORNTPHARM.NS", "AUROPHARMA.NS", "LUPIN.NS", "BIOCON.NS",
+    "COLPAL.NS", "DABUR.NS", "MARICO.NS", "GODREJCP.NS", "UBL.NS", "INDIGO.NS", "UNITEDSPIRITS.NS",
+    "TATACOMM.NS", "BOSCHLTD.NS", "ABB.NS", "CUMMINSIND.NS", "LTTS.NS", "PERSISTENT.NS", "COFORGE.NS",
+    "MPHASIS.NS", "HINDPETRO.NS", "GAIL.NS", "PETRONET.NS", "IGL.NS", "MGL.NS", "CONCOR.NS", "NMDC.NS",
+    "HINDCOPPER.NS", "JINDALSTEL.NS", "ASHOKLEY.NS", "TVSMOTOR.NS", "BALKRISIND.NS", "MRF.NS",
+    "APOLLOTYRE.NS", "EXIDEIND.NS", "AMARA.NS", "VOLTAS.NS", "BLUESTARCO.NS", "CROMPTON.NS",
+    "DIXON.NS", "KAYNES.NS", "CGPOWER.NS", "SUZLON.NS", "BHEL.NS", "IRFC.NS", "RVNL.NS", "MAZDOCK.NS",
+    "COCHINSHIP.NS", "HUDCO.NS", "IREDA.NS", "NBCC.NS", "PNBHOUSING.NS", "MANAPPURAM.NS",
+    "POONAWALLA.NS", "ABCAPITAL.NS", "AUBANK.NS", "YESBANK.NS", "UNIONBANK.NS", "INDIANB.NS",
+    "BANKINDIA.NS", "MAHABANK.NS", "CENTRALBK.NS", "IOB.NS", "UCOBANK.NS", "PSB.NS",
+    "J&KBANK.NS", "KARURVYSYA.NS", "CUB.NS", "RBLBANK.NS", "BANDHANBNK.NS",
 ]
-PB_STOCKS = ["NUVAMA.NS", "ZYDUSLIFE.NS", "TIPSMUSIC.NS", "SHRINGARMS.NS", "MARINE.NS", "DCBBANK.NS", "SAREGAMA.NS", "ADANIPORTS.NS", "PVRINOX.NS", "TITAN.NS", "COFORGE.NS", "LAURUSLABS.NS", "KOVAI.NS", "MANOMAY.NS"]
- ALL_SCAN_STOCKS = list(dict.fromkeys(FNO_STOCKS + PB_STOCKS))ALL_SCAN_STOCKS = list(dict.fromkeys(FNO_STOCKS + PB_STOCKS))
-
-# V9.7 - SECTOR MAP
-SECTOR_UPSTOX_MAP = {
-    "^NSEBANK": "NSE_INDEX|Nifty Bank",
-    "^CNXIT": "NSE_INDEX|Nifty IT",
-    "^CNXAUTO": "NSE_INDEX|Nifty Auto",
-    "^CNXPHARMA": "NSE_INDEX|Nifty Pharma",
-    "^CNXMETAL": "NSE_INDEX|Nifty Metal",
-    "^CNXENERGY": "NSE_INDEX|Nifty Energy",
-    "^CNXFMCG": "NSE_INDEX|Nifty FMCG",
-    "^CNXFIN": "NSE_INDEX|Nifty Financial Services",
-    "^CNXPSUBANK": "NSE_INDEX|Nifty PSU Bank",
-    "^CNXREALTY": "NSE_INDEX|Nifty Realty",
-    "^CNXINFRA": "NSE_INDEX|Nifty Infra",
-    "^CNXMEDIA": "NSE_INDEX|Nifty Media",
-    "^CNXCONSUM": "NSE_INDEX|Nifty Consumption",
-    "^CNXHEALTH": "NSE_INDEX|Nifty Healthcare Index",
-    "^CNXDEFENCE": "NSE_INDEX|Nifty India Defence",
-    "^NSEI": "NSE_INDEX|Nifty 50",
-}
-SECTOR_DISPLAY = {
-    "^NSEBANK": "BANK", "^CNXIT": "IT", "^CNXAUTO": "AUTO", "^CNXPHARMA": "PHARMA",
-    "^CNXMETAL": "METAL", "^CNXENERGY": "ENERGY", "^CNXFMCG": "FMCG",
-    "^CNXFIN": "FINANCIAL", "^CNXPSUBANK": "PSU BANK", "^CNXREALTY": "REALTY",
-    "^CNXINFRA": "INFRA", "^CNXMEDIA": "MEDIA", "^CNXCONSUM": "CONSUMPTION",
-    "^CNXHEALTH": "HEALTHCARE", "^CNXDEFENCE": "DEFENCE", "^NSEI": "NIFTY",
-}
-SECTOR_MAP = {}
-def _build_sector_map():
-    m = {}
-    bank = ["HDFCBANK", "ICICIBANK", "SBIN", "AXISBANK", "KOTAKBANK", "INDUSINDBK", "FEDERALBNK", "IDFCFIRSTB", "AUBANK", "YESBANK", "BANDHANBNK", "RBLBANK", "DCBBANK", "J&KBANK", "KARURVYSYA", "CUB"]
-    psu_bank = ["CANBK", "PNB", "BANKBARODA", "UNIONBANK", "INDIANB", "BANKINDIA", "MAHABANK", "CENTRALBK", "IOB", "UCOBANK", "PSB"]
-    fin = ["BAJFINANCE", "BAJAJFINSV", "SHRIRAMFIN", "MUTHOOTFIN", "CHOLAFIN", "RECLTD", "PFC", "MANAPPURAM", "POONAWALLA", "ABCAPITAL", "PNBHOUSING", "HDFCLIFE", "SBILIFE", "ICICIPRULI", "LICI", "JIOFIN", "NUVAMA"]
-    it = ["TCS", "INFY", "WIPRO", "TECHM", "HCLTECH", "LTIM", "LTTS", "PERSISTENT", "COFORGE", "MPHASIS"]
-    auto = ["MARUTI", "M&M", "EICHERMOT", "HEROMOTOCO", "BAJAJ-AUTO", "TATAMOTORS", "TVSMOTOR", "ASHOKLEY", "BALKRISIND", "MRF", "APOLLOTYRE", "EXIDEIND", "AMARA", "BOSCHLTD"]
-    pharma = ["SUNPHARMA", "CIPLA", "DIVISLAB", "DRREDDY", "ALKEM", "TORNTPHARM", "AUROPHARMA", "LUPIN", "BIOCON", "ZYDUSLIFE", "LAURUSLABS"]
-    metal = ["TATASTEEL", "JSWSTEEL", "HINDALCO", "VEDL", "SAIL", "NMDC", "HINDCOPPER", "JINDALSTEL"]
-    energy = ["RELIANCE", "NTPC", "POWERGRID", "ONGC", "COALINDIA", "BPCL", "HINDPETRO", "GAIL", "PETRONET", "IGL", "MGL", "NHPC", "TATAPOWER", "IREDA"]
-    fmcg = ["ITC", "HINDUNILVR", "ASIANPAINT", "NESTLEIND", "BRITANNIA", "TATACONSUM", "COLPAL", "DABUR", "MARICO", "GODREJCP", "UBL", "UNITEDSPIRITS", "PAGE"]
-    infra = ["LT", "SIEMENS", "HAVELLS", "BEL", "HAL", "IRCTC", "ADANIPORTS", "GRASIM", "ULTRACEMCO", "AMBUJACEM", "ACC", "CONCOR", "IRFC", "RVNL", "MAZDOCK", "COCHINSHIP", "HUDCO", "NBCC", "BHEL", "SUZLON", "CGPOWER", "CUMMINSIND", "ABB", "DIXON", "KAYNES", "VOLTAS", "BLUESTARCO", "CROMPTON"]
-    realty = ["DLF", "PURVA"]
-    defence = ["BEL", "HAL", "MAZDOCK", "COCHINSHIP"]
-    consumption = ["TITAN", "DMART", "TRENT", "ETERNAL", "PAYTM", "NYKAA", "INDIGO", "PVRINOX", "TATACOMM", "BHARTIARTL"]
-    chem = ["TATACHEM", "UPL", "SRF", "PIIND", "PIDILITIND"]
-    groups = [(bank, "^NSEBANK"), (psu_bank, "^CNXPSUBANK"), (fin, "^CNXFIN"), (it, "^CNXIT"), (auto, "^CNXAUTO"), (pharma, "^CNXPHARMA"), (metal, "^CNXMETAL"), (energy, "^CNXENERGY"), (fmcg, "^CNXFMCG"), (infra, "^CNXINFRA"), (realty, "^CNXREALTY"), (defence, "^CNXDEFENCE"), (consumption, "^CNXCONSUM"), (chem, "^CNXENERGY")]
-    for lst, sec in groups:
-        for s in lst:
-            m[s + ".NS"] = sec
-    for s in ["TIPSMUSIC", "SHRINGARMS", "MARINE", "SAREGAMA", "KOVAI", "MANOMAY"]:
-        m[s + ".NS"] = "^NSEI"
-    return m
-SECTOR_MAP = _build_sector_map()
-
-def get_regime_params(regime, run_type):
-    if regime == "STRONG BULL":
-        return {"sector_buy_min": 60, "sector_sell_max": 999, "avwp_tol": 0.015, "max_sl": 1.2 if run_type == "BTST" else 0.9, "smart_sl_pct": 0.012 if run_type == "BTST" else 0.009, "rsi_buy": (50, 70), "rsi_sell": (999, 999), "allow_buy": True, "allow_sell": False, "btst_need_full": False}
-    if regime == "STRONG BEAR":
-        return {"sector_buy_min": 999, "sector_sell_max": 50, "avwp_tol": 0.015, "max_sl": 1.2 if run_type == "BTST" else 0.9, "smart_sl_pct": 0.012 if run_type == "BTST" else 0.009, "rsi_buy": (999, 999), "rsi_sell": (30, 50), "allow_buy": False, "allow_sell": True, "btst_need_full": False}
-    if regime == "SIDEWAYS":
-        return {"sector_buy_min": 55, "sector_sell_max": 45, "avwp_tol": 0.004, "max_sl": 0.8 if run_type == "BTST" else 0.6, "smart_sl_pct": 0.008 if run_type == "BTST" else 0.006, "rsi_buy": (0, 40), "rsi_sell": (60, 100), "allow_buy": True, "allow_sell": True, "btst_need_full": True}
-    return {"sector_buy_min": 58, "sector_sell_max": 48, "avwp_tol": 0.008, "max_sl": 1.8 if run_type == "BTST" else 1.5, "smart_sl_pct": 0.012 if run_type == "BTST" else 0.010, "rsi_buy": (45, 65), "rsi_sell": (35, 55), "allow_buy": True, "allow_sell": True, "btst_need_full": False}
-
-def send_tg(msg):
-    if not BOT_TOKEN:
-        print("No BOT_TOKEN")
-        return
-    for cid in ALL_IDS:
-        try:
-            r = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": cid, "text": msg, "parse_mode": "HTML"}, timeout=20)
-            print(f"Telegram to {cid} {r.status_code}")
-            if r.status_code != 200:
-                print(f"Telegram error {cid}: {r.text[:500]}")
-                r2 = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id": cid, "text": msg}, timeout=20)
-                print(f"Telegram retry plain to {cid} {r2.status_code}")
-        except Exception as e:
-            print(f"TG fail {cid} {e}")
-
-def get_data(sym, period="3mo", interval="1d"):
-    if UPSTOX_ENABLED and not sym.startswith("^"):
-        try:
-            mp = {"1d": ("day", 365), "1wk": ("week", 730), "1mo": ("month", 1825), "1h": ("1hour", 30), "15m": ("15minute", 5), "30m": ("30minute", 5)}
-            ui, db = mp.get(interval, ("day", 365))
-            df_up = get_upstox_candles(sym, ui, db)
-            if df_up is not None and len(df_up) >= 20:
-                try:
-                    live = upstox_live_price(to_upstox_key(sym))
-                    if live and live > 0:
-                        old = float(df_up['Close'].iloc[-1])
-                        if abs(live - old) / old * 100 < 5:
-                            df_up.loc[df_up.index[-1], 'Close'] = live
-                except Exception:
-                    pass
-                return df_up
-        except Exception as e:
-            print(f"Upstox get_data fail {sym} {e}")
-    try:
-        ticker = sym if sym.startswith("^") else YAHOO_MAP.get(sym.replace(".NS", ""), sym.replace(".NS", "")) + ".NS"
-        df = yf.download(ticker, period=period, interval=interval, progress=False, auto_adjust=True, threads=False, timeout=25)
-        if df is None or df.empty:
-            return None
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = [c[0] for c in df.columns]
-        return df
-    except Exception:
-        return None
-
-def get_data_tf(sym, interval="1wk"):
-    if interval == "1wk":
-        return get_data(sym, period="2y", interval="1wk")
-    if interval == "1mo":
-        return get_data(sym, period="5y", interval="1mo")
-    if interval == "1h":
-        return get_data(sym, period="1mo", interval="1h")
-    if interval == "15m":
-        return get_data(sym, period="5d", interval="15m")
-    if interval == "1d":
-        return get_data(sym, period="2y", interval="1d")
-    return get_data(sym, period="3mo", interval=interval)
-
-def ema(s, n):
-    return s.ewm(span=n, adjust=False).mean()
-def rsi_calc(s, n=14):
-    d = s.diff()
-    g = d.clip(lower=0)
-    l = -d.clip(upper=0)
-    ag = g.ewm(alpha=1 / n, adjust=False).mean()
-    al = l.ewm(alpha=1 / n, adjust=False).mean()
-    return 100 - (100 / (1 + (ag / (al + 1e-9))))
-def atr_calc(df, n=14):
-    h = df['High']
-    l = df['Low']
-    c = df['Close']
-    pc = c.shift(1)
-    tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
-    return tr.ewm(alpha=1 / n, adjust=False).mean()
-def adx_calc(df, n=14):
-    h = df['High']
-    l = df['Low']
-    c = df['Close']
-    up = h.diff()
-    dn = -l.diff()
-    pm = np.where((up > dn) & (up > 0), up, 0)
-    mm = np.where((dn > up) & (dn > 0), dn, 0)
-    tr = pd.concat([h - l, (h - c.shift(1)).abs(), (l - c.shift(1)).abs()], axis=1).max(axis=1)
-    atr = tr.ewm(alpha=1 / n, adjust=False).mean()
-    pdm = pd.Series(pm, index=df.index).ewm(alpha=1 / n, adjust=False).mean()
-    mdm = pd.Series(mm, index=df.index).ewm(alpha=1 / n, adjust=False).mean()
-    pdi = 100 * pdm / (atr + 1e-9)
-    mdi = 100 * mdm / (atr + 1e-9)
-    dx = 100 * (pdi - mdi).abs() / (pdi + mdi + 1e-9)
-    return dx.ewm(alpha=1 / n, adjust=False).mean(), pdi, mdi
-def safe_float(x, default=0.0):
-    try:
-        if x is None or (isinstance(x, float) and np.isnan(x)):
-            return default
-        return float(x)
-    except Exception:
-        return default
-
-# V9.7 - SECTOR REGIME
-_SECTOR_REGIME_CACHE = {}
-def get_sector_regime(sec_ticker):
-    if sec_ticker in _SECTOR_REGIME_CACHE:
-        return _SECTOR_REGIME_CACHE[sec_ticker]
-    default = {"regime": "UNKNOWN", "rsi": 0, "adx": 0, "price": 0, "ema20": 0, "ema50": 0}
-    if not sec_ticker:
-        _SECTOR_REGIME_CACHE[sec_ticker] = default
-        return default
-    try:
-        df = get_data(sec_ticker, period="3mo", interval="1d")
-        if df is None or len(df) < 30:
-            _SECTOR_REGIME_CACHE[sec_ticker] = default
-            return default
-        close = df['Close']
-        e20 = float(ema(close, 20).iloc[-1])
-        e50 = float(ema(close, 50).iloc[-1])
-        adx, _, _ = adx_calc(df)
-        adx_v = float(adx.iloc[-1])
-        rsi_v = float(rsi_calc(close).iloc[-1])
-        last = float(close.iloc[-1])
-        if UPSTOX_ENABLED and sec_ticker in SECTOR_UPSTOX_MAP:
-            lp = upstox_live_price(SECTOR_UPSTOX_MAP[sec_ticker])
-            if lp and lp > 0:
-                last = lp
-        if last > e20 and last > e50 and adx_v > 25:
-            regime = "STRONG BULL"
-        elif last < e20 and last < e50 and adx_v > 25:
-            regime = "STRONG BEAR"
-        elif adx_v < 22:
-            regime = "SIDEWAYS"
-        elif last > e20 and last > e50:
-            regime = "BULL"
-        elif last < e20 and last < e50:
-            regime = "BEAR"
-        else:
-            regime = "TRANSITION"
-        out = {"regime": regime, "rsi": round(rsi_v, 1), "adx": round(adx_v, 1), "price": round(last, 1), "ema20": round(e20, 1), "ema50": round(e50, 1)}
-        _SECTOR_REGIME_CACHE[sec_ticker] = out
-        print(f"V9.7 SECTOR {SECTOR_DISPLAY.get(sec_ticker, sec_ticker)} Regime {regime} RSI {rsi_v:.1f} ADX {adx_v:.1f} Price {last:.1f} vs EMA20 {e20:.1f}")
-        return out
-    except Exception as e:
-        print(f"Sector regime err {sec_ticker} {e}")
-        _SECTOR_REGIME_CACHE[sec_ticker] = default
-        return default
-
-def get_sector_rsi(sec):
-    info = get_sector_regime(sec)
-    return info.get("rsi", 0)
-  FNO_STOCKS = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "SBIN.NS", "LT.NS", "ITC.NS", "TITAN.NS", "AXISBANK.NS", "KOTAKBANK.NS", "HINDUNILVR.NS", "ASIANPAINT.NS", "MARUTI.NS", "BAJFINANCE.NS", "BAJAJFINSV.NS", "TATAMOTORS.NS", "TATASTEEL.NS", "JSWSTEEL.NS", "HINDALCO.NS", "NTPC.NS", "POWERGRID.NS", "ONGC.NS", "COALINDIA.NS", "BPCL.NS", "ADANIENT.NS", "ADANIPORTS.NS", "GRASIM.NS", "ULTRACEMCO.NS", "SHRIRAMFIN.NS", "M&M.NS", "EICHERMOT.NS", "HEROMOTOCO.NS", "BAJAJ-AUTO.NS", "DRREDDY.NS", "SUNPHARMA.NS", "CIPLA.NS", "DIVISLAB.NS", "APOLLOHOSP.NS", "WIPRO.NS", "TECHM.NS", "HCLTECH.NS", "LTIM.NS", "TATACONSUM.NS", "NESTLEIND.NS", "BRITANNIA.NS", "VEDL.NS", "SAIL.NS", "NHPC.NS", "TATAPOWER.NS", "SIEMENS.NS", "HAVELLS.NS", "BEL.NS", "HAL.NS", "IRCTC.NS", "ETERNAL.NS", "PAYTM.NS", "NYKAA.NS", "DMART.NS", "TRENT.NS", "PIDILITIND.NS", "AMBUJACEM.NS", "ACC.NS", "BHARTIARTL.NS", "JIOFIN.NS", "HDFCLIFE.NS", "SBILIFE.NS", "ICICIPRULI.NS", "LICI.NS", "RECLTD.NS", "PFC.NS", "CANBK.NS", "PNB.NS", "BANKBARODA.NS", "INDUSINDBK.NS", "FEDERALBNK.NS", "IDFCFIRSTB.NS", "MUTHOOTFIN.NS", "CHOLAFIN.NS", "TATACHEM.NS", "UPL.NS", "SRF.NS", "PIIND.NS", "ALKEM.NS", "TORNTPHARM.NS", "AUROPHARMA.NS", "LUPIN.NS", "BIOCON.NS", "COLPAL.NS", "DABUR.NS", "MARICO.NS", "GODREJCP.NS", "UBL.NS", "INDIGO.NS", "UNITEDSPIRITS.NS", "TATACOMM.NS", "BOSCHLTD.NS", "ABB.NS", "CUMMINSIND.NS", "LTTS.NS", "PERSISTENT.NS", "COFORGE.NS", "MPHASIS.NS", "HINDPETRO.NS", "GAIL.NS", "PETRONET.NS", "IGL.NS", "MGL.NS", "CONCOR.NS", "NMDC.NS", "HINDCOPPER.NS", "JINDALSTEL.NS", "ASHOKLEY.NS", "TVSMOTOR.NS", "BALKRISIND.NS", "MRF.NS", "APOLLOTYRE.NS", "EXIDEIND.NS", "AMARA.NS", "VOLTAS.NS", "BLUESTARCO.NS", "CROMPTON.NS", "DIXON.NS", "KAYNES.NS", "CGPOWER.NS", "SUZLON.NS", "BHEL.NS", "IRFC.NS", "RVNL.NS", "MAZDOCK.NS", "COCHINSHIP.NS", "HUDCO.NS", "IREDA.NS", "NBCC.NS", "PNBHOUSING.NS", "MANAPPURAM.NS", "POONAWALLA.NS", "ABCAPITAL.NS", "AUBANK.NS", "YESBANK.NS", "UNIONBANK.NS", "INDIANB.NS", "BANKINDIA.NS", "MAHABANK.NS", "CENTRALBK.NS", "IOB.NS", "UCOBANK.NS", "PSB.NS", "J&KBANK.NS", "KARURVYSYA.NS", "CUB.NS", "RBLBANK.NS", "BANDHANBNK.NS"]
 PB_STOCKS = ["NUVAMA.NS", "ZYDUSLIFE.NS", "TIPSMUSIC.NS", "SHRINGARMS.NS", "MARINE.NS", "DCBBANK.NS", "SAREGAMA.NS", "ADANIPORTS.NS", "PVRINOX.NS", "TITAN.NS", "COFORGE.NS", "LAURUSLABS.NS", "KOVAI.NS", "MANOMAY.NS"]
 ALL_SCAN_STOCKS = list(dict.fromkeys(FNO_STOCKS + PB_STOCKS))
 
@@ -774,6 +564,7 @@ def get_data_tf(sym, interval="1wk"):
 
 def ema(s, n):
     return s.ewm(span=n, adjust=False).mean()
+
 def rsi_calc(s, n=14):
     d = s.diff()
     g = d.clip(lower=0)
@@ -781,6 +572,7 @@ def rsi_calc(s, n=14):
     ag = g.ewm(alpha=1 / n, adjust=False).mean()
     al = l.ewm(alpha=1 / n, adjust=False).mean()
     return 100 - (100 / (1 + (ag / (al + 1e-9))))
+
 def atr_calc(df, n=14):
     h = df['High']
     l = df['Low']
@@ -788,6 +580,7 @@ def atr_calc(df, n=14):
     pc = c.shift(1)
     tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
     return tr.ewm(alpha=1 / n, adjust=False).mean()
+
 def adx_calc(df, n=14):
     h = df['High']
     l = df['Low']
@@ -804,6 +597,7 @@ def adx_calc(df, n=14):
     mdi = 100 * mdm / (atr + 1e-9)
     dx = 100 * (pdi - mdi).abs() / (pdi + mdi + 1e-9)
     return dx.ewm(alpha=1 / n, adjust=False).mean(), pdi, mdi
+
 def safe_float(x, default=0.0):
     try:
         if x is None or (isinstance(x, float) and np.isnan(x)):
@@ -861,7 +655,8 @@ def get_sector_regime(sec_ticker):
 def get_sector_rsi(sec):
     info = get_sector_regime(sec)
     return info.get("rsi", 0)
-  def chartink_filter(sym, df_daily):
+
+def chartink_filter(sym, df_daily):
     try:
         if df_daily is None or len(df_daily) < 60:
             return False, {"reason": "Data kam"}
@@ -1256,7 +1051,8 @@ def detect_regime_and_choppy():
         regime = "TRANSITION"
     info = f"Nifty {last:.1f} | EMA20 {e20:.1f} EMA50 {e50:.1f} | ADX {adx_v:.1f} | VIX {vix_v:.1f} | Range5D {rng:.2f}% | Choppy {choppy_score}/5 | Data: {data_source}"
     return regime, adx_v, vix_v, last, info, is_choppy, data_source
-  def scan_stocks(regime, run_type, b_tier=False):
+
+def scan_stocks(regime, run_type, b_tier=False):
     results = []
     params = get_regime_params(regime, run_type)
     if b_tier:
@@ -1572,7 +1368,8 @@ def detect_regime_and_choppy():
             print(f"Scan fail {sym} {e}")
             continue
     return sorted(results, key=lambda x: x['score'], reverse=True)[:MAX_TRADES]
-    def get_run_type(now):
+
+def get_run_type(now):
     total = now.hour * 60 + now.minute
     if 580 <= total <= 610:
         return "MORNING"
@@ -1744,5 +1541,14 @@ def main():
         lines.append(f"\n{i}. {emoji} <b>{p['dir']} {p['sym']}</b> at Rs {p['entry']} [{p['src']}]{bala_tag}{pb_tag}{tier_tag}\nStrategy: {p['strat']} | Score: {p['score']}/100 | RSI {p['rsi']}{sector_line}{chartink_line}{ichi_line}{bala_line}\n{sup_zone_line}{res_zone_line}{sweep_line}\n✅ ENTRY RANGE: Rs {p.get('entry_low', p['entry'])} - Rs {p.get('entry_high', p['entry'])} - Iske bahar Chase mat karo, Zone ke andar hi lo\n🛑 SMART SL (Anti-Hunt): Rs {p['sl']} ({p['sl_pct']} pct) - {p.get('sl_reason', '')} - Exit sirf 2x 15 Min Close pe\n🎯 T1 Rs {t1_val} (1.5R - Book 50%) | 🎯 T2 Rs {p['tgt']} (2.5R - Book Baaki)\nQty: {p['qty']} (Risk Rs {abs(p['entry'] - p['sl']) * p['qty']:.0f})\nTrailing: Book 50 pct at T1, Move SL to Breakeven{extra}{paper_line}")
     action_note = "BUY TODAY - Sell Tomorrow 9:45 AM IST" if run_type == "BTST" else "Entry Now - 9:45 AM IST - Do NOT Chase if Gap above 1.5 pct - Entry AVWP ke paas hi lo"
     paper_header = "\n<b>PAPER TRADE ONLY - BTST</b> - No real order placed\n" if run_type == "BTST" else ""
-    msg = (f"📊 <b>FNO V9.7 - {run_label} - {tier_note}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nSectors: {sector_snapshot_txt}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1 pct per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ SMART SL ANTI-HUNT: SL Hidden hai - Round Number pe nahi, Sweep/Support ke neeche + Buffer + Offset
-    
+    msg = (f"📊 <b>FNO V9.7 - {run_label} - {tier_note}</b>\n📅 {now.strftime('%d-%m-%Y %H:%M IST')}\nRegime: <b>{regime}</b>\n{regime_info}\nSectors: {sector_snapshot_txt}\nAction: {action_note}\nMax Trades: 2 | Capital: Rs 5L Paper | Risk 1 pct per trade\n{paper_header}{paper_txt}{''.join(lines)}\n\n⚠️ SMART SL ANTI-HUNT: SL Hidden hai - Round Number pe nahi, Sweep/Support ke neeche + Buffer + Offset\n{token_msg}")
+    send_tg(msg)
+    print(f"V9.7 {run_type} Sent - {len(picks)} picks")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        tb = traceback.format_exc()
+        print(f"FATAL ERROR: {e}\n{tb}")
+        send_tg(f"⚠️ <b>FNO V9.7 FATAL ERROR</b>\n{e}")
