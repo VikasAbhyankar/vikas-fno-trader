@@ -415,7 +415,7 @@ def format_paper_updates(u):
     if not u:
         return ""
     return "\n--- PAPER TRADE UPDATES (VIRTUAL) ---\n" + "\n".join(u) + "\n-----------------------------------\n"
-  FNO_STOCKS = [
+FNO_STOCKS = [
 "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "SBIN.NS", "LT.NS", "ITC.NS",
 "TITAN.NS", "AXISBANK.NS", "KOTAKBANK.NS", "HINDUNILVR.NS", "ASIANPAINT.NS", "MARUTI.NS",
 "BAJFINANCE.NS", "BAJAJFINSV.NS", "TATAMOTORS.NS", "TATASTEEL.NS", "JSWSTEEL.NS", "HINDALCO.NS",
